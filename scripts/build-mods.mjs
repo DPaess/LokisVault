@@ -1,7 +1,7 @@
 // Builds public/data/mods.json for the Builds tab from @wfcd/items (no network needed):
 //   mods:    name -> { t: type, c: compatible with, r: rarity, max: max rank, p: polarity,
 //                      dr: base drain (negative for auras and stances, which add capacity), x: fits the
-//                      exilus slot, w: wiki page, d: best drop sources }
+//                      exilus slot, e: effects at max rank, w: wiki page, d: best drop sources }
 //   arcanes: name -> { t: type, max: max rank, w, d }
 //   items:   frames and weapons a build can be for -> { c: category, p: innate slot polarities,
 //            a: aura or stance polarity, x: exilus polarity, cap: max rank, s: base stats }
@@ -31,13 +31,69 @@ const bestDrops = (item) =>
     .slice(0, 3)
     .map((d) => [d.location, Math.round(d.chance * 100) / 100]);
 
-// Several records share a name (Conclave and starter copies): keep the tradable one with the
-// highest rank, which is the one players build with.
+// Effects the Builds tab can add up, read from the mod's text at max rank ("+55% Ability Strength",
+// "On Kill:\n+30% Multishot for 20s. Stacks up to 5x."). Each is [stat, value, conditional, stacks].
+// Text the tab cannot use (most augments, "chance to…") is left out.
+const STAT_KEYS = [
+  [/^Ability Strength$/, 'str'],
+  [/^Ability Duration$/, 'dur'],
+  [/^Ability Efficiency$/, 'eff'],
+  [/^Ability Range$/, 'rng'],
+  [/^Health$/, 'hp'],
+  [/^Shield Capacity$/, 'sh'],
+  [/^Armor$/, 'ar'],
+  [/^Energy Max$/, 'en'],
+  [/^Sprint Speed$/, 'spd'],
+  [/^(?:Melee )?Damage$/, 'dmg'],
+  [/^Multishot$/, 'ms'],
+  [/^Critical Chance(?: \(x2 for Heavy Attacks\))?$/, 'cc'],
+  [/^Critical Damage$/, 'cm'],
+  [/^Status Chance$/, 'sc'],
+  [/^(?:Fire Rate(?: \(x2 for Bows\))?|Attack Speed)$/, 'fr'],
+  [/^Magazine Capacity$/, 'mag'],
+  [/^Reload Speed$/, 'rl'],
+  [/^(Impact|Puncture|Slash|Heat|Cold|Electricity|Toxin|Radiation|Magnetic|Blast|Corrosive|Gas|Viral)$/, (m) => m[1].toLowerCase()],
+];
+const CONDITION = /^on |when|while|stacks|combo|for \d|after|per |during|if /i;
+function effects(item) {
+  const top = item.levelStats?.at(-1)?.stats ?? [];
+  const out = [];
+  for (const entry of top) {
+    const lines = entry.replace(/<[^>]+>/g, '').split(/\\n|\n/).map((l) => l.trim()).filter(Boolean);
+    const header = lines.length > 1 && /:$/.test(lines[0]);
+    const stacks = Number(entry.match(/Stacks up to (\d+)x/i)?.[1] ?? 1);
+    for (const line of header ? lines.slice(1) : lines) {
+      const m = line.match(/^([+-]?\d+(?:\.\d+)?)%\s+(.+)$/);
+      if (!m) continue;
+      let label = m[2];
+      let tail = '';
+      const cut = label.match(/\s+(for \d.*|when .*|while .*|stacks .*|on .*)$|\.\s.*$|\.$/i);
+      if (cut) {
+        tail = cut[0];
+        label = label.slice(0, cut.index);
+      }
+      const hit = STAT_KEYS.find(([re]) => re.test(label));
+      if (!hit) continue;
+      const key = typeof hit[1] === 'function' ? hit[1](label.match(hit[0])) : hit[1];
+      const cond = header || CONDITION.test(tail);
+      out.push([key, Number(m[1]), cond ? 1 : 0, cond ? stacks : 1]);
+    }
+  }
+  return out;
+}
+
+// Several records share a name: starter and hidden variants live under Beginner, Intermediate and
+// Expert folders (an "Expert" Point Strike has +275% at rank 10, the real one +150% at rank 5).
+// Keep the regular one: tradable, outside those folders, then the highest rank.
 function pick(records) {
   const byName = new Map();
   for (const r of records) {
     const prev = byName.get(r.name);
-    const score = (x) => (x.tradable ? 1000 : 0) + (x.fusionLimit ?? x.levelStats?.length ?? 0) + (x.drops?.length ? 1 : 0);
+    const score = (x) =>
+      (x.tradable ? 1000 : 0) +
+      (/\/(Beginner|Intermediate|Expert)\//.test(x.uniqueName) && !/^Primed /.test(x.name) ? 0 : 500) +
+      (x.fusionLimit ?? x.levelStats?.length ?? 0) +
+      (x.drops?.length ? 1 : 0);
     if (!prev || score(r) > score(prev)) byName.set(r.name, r);
   }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -55,6 +111,7 @@ async function main() {
       p: m.polarity ?? null,
       dr: m.baseDrain ?? 0,
       x: Boolean(m.isUtility || m.isExilus),
+      e: effects(m),
       w: m.wikiaUrl ?? null,
       d: bestDrops(m),
     };

@@ -874,6 +874,7 @@ function cleanBuild(b) {
     arcanes,
     shards,
     forma: clampInt(b.forma, 0, 99), // Forma already applied
+    cond: [...new Set((Array.isArray(b.cond) ? b.cond : []).filter((n) => mods.some((m) => m.name === n)))], // conditional effects counted
     potato: ['need', 'done'].includes(b.potato) ? b.potato : '',
   };
 }
@@ -926,6 +927,128 @@ function buildCapacity(b) {
   const bonus = -sum(b.mods.filter((m) => m.slot === 'aura' || m.slot === 'stance').map(modCost));
   const used = sum(b.mods.filter((m) => m.slot !== 'aura' && m.slot !== 'stance').map(modCost));
   return { base, bonus, total: base + bonus, used };
+}
+
+// ---- Stats (approximate): base stats from the game data plus the effects mods spell out ----
+// Mod values grow evenly with rank, so a mod at rank r gives (r + 1) / (max + 1) of its max value.
+// Conditional effects (On Kill, stacks, combo) count only when switched on, at full stacks.
+// Elements combine in the order the mods were added, then the weapon's own element: Heat + Cold is
+// Blast, Heat + Electricity Radiation, Heat + Toxin Gas, Cold + Electricity Magnetic, Cold + Toxin
+// Viral, Electricity + Toxin Corrosive.
+const PHYSICAL = ['impact', 'puncture', 'slash'];
+const PRIMARY_ELEMENTS = ['heat', 'cold', 'electricity', 'toxin'];
+const COMBINED = { 'cold+heat': 'blast', 'electricity+heat': 'radiation', 'heat+toxin': 'gas', 'cold+electricity': 'magnetic', 'cold+toxin': 'viral', 'electricity+toxin': 'corrosive' };
+const DAMAGE_TYPES = [...PHYSICAL, ...PRIMARY_ELEMENTS, 'blast', 'radiation', 'gas', 'magnetic', 'viral', 'corrosive', 'void', 'tau', 'true'];
+const capWord = (w) => w[0].toUpperCase() + w.slice(1);
+
+// Percent bonuses per stat from the build's mods, and the order elements first appear in.
+function buildBonuses(b) {
+  const pct = {};
+  const order = [];
+  for (const m of b.mods) {
+    const info = MODS.mods[m.name];
+    for (const [key, value, cond, stacks] of info.e ?? []) {
+      if (cond && !b.cond.includes(m.name)) continue;
+      pct[key] = (pct[key] ?? 0) + (value * (m.rank + 1)) / (info.max + 1) * (cond ? stacks : 1);
+      if (PRIMARY_ELEMENTS.includes(key) && !order.includes(key)) order.push(key);
+    }
+  }
+  return { pct, order };
+}
+const bonus = (pct, k) => 1 + (pct[k] ?? 0) / 100;
+
+function weaponStats(base, pct = {}, order = []) {
+  const mult = bonus(pct, 'dmg');
+  const baseTotal = sum(Object.values(base.dmg));
+  const dmg = {};
+  for (const t of PHYSICAL) if (base.dmg[t]) dmg[t] = base.dmg[t] * mult * bonus(pct, t);
+  // Elements from mods (in order), then the weapon's own, merged into a matching one.
+  const amounts = {};
+  const seq = [];
+  const add = (t, v) => {
+    if (!(t in amounts)) seq.push(t);
+    amounts[t] = (amounts[t] ?? 0) + v;
+  };
+  for (const t of order) add(t, (baseTotal * mult * (pct[t] ?? 0)) / 100);
+  for (const [t, v] of Object.entries(base.dmg)) if (!PHYSICAL.includes(t)) add(t, v * mult);
+  let pending = null;
+  for (const t of seq) {
+    if (!PRIMARY_ELEMENTS.includes(t)) dmg[t] = (dmg[t] ?? 0) + amounts[t];
+    else if (!pending) pending = t;
+    else {
+      const c = COMBINED[[pending, t].sort().join('+')];
+      dmg[c] = (dmg[c] ?? 0) + amounts[pending] + amounts[t];
+      pending = null;
+    }
+  }
+  if (pending) dmg[pending] = (dmg[pending] ?? 0) + amounts[pending];
+  const hit = sum(Object.values(dmg));
+  const cc = (base.cc ?? 0) * bonus(pct, 'cc');
+  const cm = (base.cm ?? 1) * bonus(pct, 'cm');
+  const ms = (base.ms ?? 1) * bonus(pct, 'ms');
+  const fr = (base.fr ?? 1) * bonus(pct, 'fr');
+  const mag = base.mag ? Math.round(base.mag * bonus(pct, 'mag')) : null;
+  const rl = base.rl ? base.rl / bonus(pct, 'rl') : null;
+  // Crits: on average each hit is multiplied by 1 + chance × (multiplier − 1), also above 100%.
+  const shot = hit * (1 + cc * (cm - 1)) * ms;
+  const burst = shot * fr;
+  const sustained = mag && rl ? burst * (mag / fr) / (mag / fr + rl) : null;
+  return { dmg, hit, cc, cm, sc: (base.sc ?? 0) * bonus(pct, 'sc'), ms, fr, mag, rl, shot, burst, sustained };
+}
+
+function statsPanel(b) {
+  const it = MODS.items[b.item];
+  const { pct, order } = buildBonuses(b);
+  const uncounted = b.mods.filter((m) => !(MODS.mods[m.name].e ?? []).length).map((m) => m.name);
+  const conditional = b.mods.filter((m) => (MODS.mods[m.name].e ?? []).some((e) => e[2]));
+  const row = (label, from, to, fmt, title = '') =>
+    `<tr${title ? ` title="${esc(title)}"` : ''}><td>${label}</td><td class="num muted">${fmt(from)}</td><td class="num"><b class="${to > from + 1e-9 ? 'ok' : to < from - 1e-9 ? 'miss' : ''}">${fmt(to)}</b></td></tr>`;
+  const pctFmt = (v) => `${fmtNum(v, 1)}%`;
+  let rows;
+  if (it.c === 'Warframe') {
+    const ab = (k) => 100 + (pct[k] ?? 0);
+    rows = [
+      row('Ability Strength', 100, ab('str'), pctFmt),
+      row('Ability Duration', 100, ab('dur'), pctFmt, 'The game stops it at 12.5%'),
+      row('Ability Efficiency', 100, Math.min(175, ab('eff')), pctFmt, 'The game caps it at 175%'),
+      row('Ability Range', 100, ab('rng'), pctFmt, 'The game stops it at 34%'),
+      ...[['hp', 'Health'], ['sh', 'Shield'], ['ar', 'Armor'], ['en', 'Energy']].map(([k, l]) =>
+        row(l, it.s[k], it.s[k] * bonus(pct, k), (v) => fmtNum(v), 'Base value from the game data, before Archon shards and arcanes')),
+      row('Sprint speed', it.s.spd, it.s.spd * bonus(pct, 'spd'), (v) => fmtNum(v, 2)),
+    ];
+  } else {
+    const before = weaponStats(it.s);
+    const after = weaponStats(it.s, pct, order);
+    const types = DAMAGE_TYPES.filter((t) => before.dmg[t] || after.dmg[t]);
+    const n = (d) => (v) => (v == null ? '–' : fmtNum(v, d));
+    rows = [
+      ...types.map((t) => row(capWord(t), before.dmg[t] ?? 0, after.dmg[t] ?? 0, n(1))),
+      row('<b>Damage per hit</b>', before.hit, after.hit, n(1)),
+      row('Critical chance', before.cc * 100, after.cc * 100, pctFmt),
+      row('Critical multiplier', before.cm, after.cm, (v) => `${fmtNum(v, 2)}×`),
+      row('Status chance', before.sc * 100, after.sc * 100, pctFmt),
+      row('Multishot', before.ms, after.ms, n(2)),
+      row(it.c === 'Melee' ? 'Attack speed' : 'Fire rate', before.fr, after.fr, n(2)),
+      ...(before.mag ? [row('Magazine', before.mag, after.mag, n(0)), row('Reload (s)', before.rl, after.rl, n(2))] : []),
+      row('Average per shot', before.shot, after.shot, n(0), 'Damage per hit with crits on average, times multishot'),
+      row('Burst per second', before.burst, after.burst, n(0), 'Average per shot times fire rate, without reloading'),
+      ...(before.sustained ? [row('Sustained per second', before.sustained, after.sustained, n(0), 'Burst with reload time included')] : []),
+    ];
+  }
+  return `
+    <h4>Stats <span class="muted small" style="text-transform:none;letter-spacing:0">approximate</span></h4>
+    ${
+      conditional.length
+        ? `<div class="row small" style="margin-bottom:6px">Count at full stacks:
+             ${conditional.map((m) => `<label class="row"><input type="checkbox" ${b.cond.includes(m.name) ? 'checked' : ''} data-change="build-cond" data-name="${esc(m.name)}">${esc(m.name)}</label>`).join('')}
+           </div>`
+        : ''
+    }
+    <div class="table-wrap stats-table"><table>
+      <thead><tr><th></th><th class="num">Base</th><th class="num">This build</th></tr></thead>
+      <tbody>${rows.join('')}</tbody>
+    </table></div>
+    <div class="small muted" style="margin-top:4px">At the target ranks. ${it.c === 'Warframe' ? 'Ability numbers themselves are not in the game data, only these totals.' : 'Against no armor and no faction bonus.'} Not counted: arcanes, Archon shards, Helminth, set bonuses${uncounted.length ? `, and effects the data does not spell out (${esc(uncounted.join(', '))})` : ''}.</div>`;
 }
 
 const modDone = (m) => (modRank(m.name) ?? -1) >= m.rank;
@@ -1172,6 +1295,8 @@ function buildCard(b) {
         </form>
       </details>
 
+      ${b.mods.length ? statsPanel(b) : ''}
+
       ${
         b.arcanes.length
           ? `<h4>Arcanes</h4><div class="table-wrap"><table>
@@ -1284,7 +1409,7 @@ function buildSave(msg, undoable = false) {
 FORMS['build-new'] = (form, fd) => {
   const item = itemIndex().get(norm(fd.get('item')));
   if (!item) return toast(`“${fd.get('item')}” is not a frame or weapon in the game data`);
-  state.builds.unshift({ id: newId(), item, name: '', link: String(fd.get('link') ?? '').trim(), mods: [], arcanes: [], shards: [], forma: 0, potato: '' });
+  state.builds.unshift({ id: newId(), item, name: '', link: String(fd.get('link') ?? '').trim(), mods: [], arcanes: [], shards: [], forma: 0, potato: '', cond: [] });
   buildSave(`New build for ${item}`);
 };
 ACTIONS['build-remove'] = (el) => {
@@ -1385,6 +1510,11 @@ ACTIONS['build-shard-remove'] = (el) => {
   checkpoint();
   buildOf(el).shards.splice(Number(el.dataset.i), 1);
   buildSave('Shard removed', true);
+};
+CHANGES['build-cond'] = (el) => {
+  const b = buildOf(el);
+  b.cond = el.checked ? [...b.cond, el.dataset.name] : b.cond.filter((n) => n !== el.dataset.name);
+  buildSave();
 };
 CHANGES['build-forma'] = (el) => {
   buildOf(el).forma = clampInt(el.value, 0, 99);
