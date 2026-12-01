@@ -6,6 +6,8 @@
 //                      exilus slot, e: effects at max rank, w: wiki page, d: best drop sources }
 //   arcanes: name -> { t: type, max: max rank, w, d }
 //   every mod, arcane and item also has i: its image path under PublicExport (or null)
+//   img:     { sets: prime set -> image path, resources: resource -> image path } for the Wishlist
+//            and Resources tabs (needs items.json and farm.json, which are read if present)
 //   items:   frames and weapons a build can be for -> { c: category, p: innate slot polarities,
 //            a: aura or stance polarity, x: exilus polarity, cap: max rank, s: base stats }
 // Run with: node scripts/build-mods.mjs
@@ -33,11 +35,25 @@ async function loadImages() {
   const code = 'import lzma,sys;sys.stdout.buffer.write(lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(sys.stdin.buffer.read()))';
   const lzma = Buffer.from(await (await get(`${EXPORT_BASE}/index_en.txt.lzma`)).arrayBuffer());
   const index = execFileSync('python3', ['-I', '-c', code], { input: lzma }).toString('utf8');
-  const file = index.split(/\s+/).find((line) => line.startsWith('ExportManifest'));
-  if (!file) throw new Error('ExportManifest is not listed in the export index');
-  const text = (await (await get(`${EXPORT_BASE}/Manifest/${file}`)).text()).replace(/[\u0000-\u001f]/g, ' ');
-  return new Map(JSON.parse(text).Manifest.map((x) => [x.uniqueName, x.textureLocation]));
+  const read = async (prefix, key) => {
+    const name = index.split(/\s+/).find((line) => line.startsWith(prefix));
+    if (!name) throw new Error(`${prefix} is not listed in the export index`);
+    // DE's exports can hold raw control characters, which JSON.parse rejects.
+    return JSON.parse((await (await get(`${EXPORT_BASE}/Manifest/${name}`)).text()).replace(/[\u0000-\u001f]/g, ' '))[key];
+  };
+  const manifest = new Map((await read('ExportManifest', 'Manifest')).map((x) => [x.uniqueName, x.textureLocation]));
+  // Resources by name, as the Resources tab names them ("Rubedo" -> /Lotus/Types/Items/MiscItems/Rubedo).
+  const resources = new Map();
+  for (const r of await read('ExportResources_en', 'ExportResources')) if (!resources.has(r.name.toLowerCase())) resources.set(r.name.toLowerCase(), r.uniqueName);
+  return { manifest, resources };
 }
+const readJson = async (file) => {
+  try {
+    return JSON.parse(await readFile(path.join(ROOT, 'public', 'data', file), 'utf8'));
+  } catch {
+    return null;
+  }
+};
 
 const RARITY = { Common: 'C', Uncommon: 'U', Rare: 'R', Legendary: 'L' };
 // Not mods you hunt for a build: Focus schools, internal set bonus entries, Rivens (each one is unique).
@@ -133,7 +149,7 @@ async function main() {
   } catch (err) {
     console.warn(`Images: keeping the previous paths, DE's export could not be read (${err.message})`);
   }
-  const img = (table, x) => (images ? images.get(x.uniqueName) ?? null : previous?.[table]?.[x.name]?.i ?? null);
+  const img = (table, x) => (images ? images.manifest.get(x.uniqueName) ?? null : previous?.[table]?.[x.name]?.i ?? null);
   const mods = {};
   for (const m of pick(load('Mods.json').filter((m) => RARITY[m.rarity] && !SKIP_TYPE.test(m.type ?? '')))) {
     mods[m.name] = {
@@ -192,7 +208,20 @@ async function main() {
     }
   }
 
-  const out = { generatedAt: new Date().toISOString(), source: `@wfcd/items ${pkg.version}`, imageBase: EXPORT_BASE, mods, arcanes, items };
+  // Pictures for the Wishlist (each prime set's frame or weapon) and the Resources tab.
+  const extra = { sets: {}, resources: {} };
+  if (images) {
+    for (const [name, set] of Object.entries((await readJson('items.json'))?.sets ?? {})) {
+      const i = images.manifest.get(set.id);
+      if (i) extra.sets[name] = i;
+    }
+    for (const name of (await readJson('farm.json'))?.resources ?? []) {
+      const i = images.manifest.get(images.resources.get(name.toLowerCase()));
+      if (i) extra.resources[name] = i;
+    }
+  } else if (previous?.img) Object.assign(extra, previous.img);
+
+  const out = { generatedAt: new Date().toISOString(), source: `@wfcd/items ${pkg.version}`, imageBase: EXPORT_BASE, mods, arcanes, items, img: extra };
   if (previous && JSON.stringify({ ...previous, generatedAt: null }) === JSON.stringify({ ...out, generatedAt: null })) {
     console.log('mods.json unchanged');
     return;
@@ -201,7 +230,8 @@ async function main() {
   const withImage = (o) => Object.values(o).filter((x) => x.i).length;
   console.log(
     `mods.json: ${Object.keys(mods).length} mods (${withImage(mods)} with images), ${Object.keys(arcanes).length} arcanes ` +
-      `(${withImage(arcanes)}), ${Object.keys(items).length} frames and weapons (${withImage(items)})`,
+      `(${withImage(arcanes)}), ${Object.keys(items).length} frames and weapons (${withImage(items)}), ` +
+      `images for ${Object.keys(extra.sets).length} prime sets and ${Object.keys(extra.resources).length} resources`,
   );
 }
 

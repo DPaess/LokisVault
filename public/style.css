@@ -293,3 +293,5 @@ img.item-icon { width: 56px; height: 56px; object-fit: contain; flex: none; }
 .slot { min-height: 118px; }
 .mod-top .pol, .mod-top .cost { background: rgba(10, 12, 16, 0.75); }
 .mod-top .cost { padding: 0 5px; border-radius: 4px; }
+.card header .grow { flex: 1; min-width: 0; }
+img.res-icon { object-fit: contain; background: rgba(255, 255, 255, 0.04); }

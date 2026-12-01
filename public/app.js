@@ -665,7 +665,8 @@ function wishCard(set, need) {
   return `
     <article class="card">
       <header>
-        <div>
+        ${artImg(MODS?.img?.sets?.[set], 'item-icon')}
+        <div class="grow">
           <h3>${esc(set)}</h3>
           <div class="row small muted">${esc(s.category)} ${s.vaulted ? '<span class="badge vault">Vaulted</span>' : ''}
             ${price != null ? `<span>Set ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${fmtP(price)}</a>` : fmtP(price)}</span>` : ''}
@@ -1808,7 +1809,7 @@ VIEWS.resources = () => {
     const gap = shortOf(need, r);
     const planets = planetsWith(r);
     return `<tr>
-      <td>${esc(r)}</td>
+      <td><div class="row" style="flex-wrap:nowrap">${artImg(MODS?.img?.resources?.[r], 'thumb res-icon')}<span>${esc(r)}</span></div></td>
       <td><input type="number" min="0" step="1" value="${ownedRes(r)}" data-change="res-count" data-res="${esc(r)}" data-focus="res-${esc(r)}" aria-label="${esc(r)} owned"></td>
       <td class="num">${fmtNum(need[r] ?? 0)}</td>
       <td>${gap ? `<span class="badge vault">${fmtNum(gap)}</span>` : need[r] ? '<span class="badge farm">Enough</span>' : '–'}</td>
