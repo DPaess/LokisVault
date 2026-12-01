@@ -1,11 +1,15 @@
-// Builds public/data/mods.json for the Builds tab from @wfcd/items (no network needed):
+// Builds public/data/mods.json for the Builds tab from @wfcd/items, plus image paths from DE's
+// Public Export (ExportManifest). The images are never downloaded here: the site loads them from
+// content.warframe.com in the browser. If DE's export cannot be read, the previous paths are kept.
 //   mods:    name -> { t: type, c: compatible with, r: rarity, max: max rank, p: polarity,
 //                      dr: base drain (negative for auras and stances, which add capacity), x: fits the
 //                      exilus slot, e: effects at max rank, w: wiki page, d: best drop sources }
 //   arcanes: name -> { t: type, max: max rank, w, d }
+//   every mod, arcane and item also has i: its image path under PublicExport (or null)
 //   items:   frames and weapons a build can be for -> { c: category, p: innate slot polarities,
 //            a: aura or stance polarity, x: exilus polarity, cap: max rank, s: base stats }
 // Run with: node scripts/build-mods.mjs
+import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -16,6 +20,24 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'public', 'data', 'mods.json');
 const ITEMS_DIR = path.join(ROOT, 'node_modules', '@wfcd', 'items');
 const load = (file) => require(path.join(ITEMS_DIR, 'data', 'json', file));
+const EXPORT_BASE = 'https://content.warframe.com/PublicExport';
+
+// uniqueName -> image path, from DE's export manifest. The index is LZMA compressed and Node has
+// no LZMA, so python3 decodes it (as in build-farm.mjs).
+async function loadImages() {
+  const get = async (url) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
+    return res;
+  };
+  const code = 'import lzma,sys;sys.stdout.buffer.write(lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(sys.stdin.buffer.read()))';
+  const lzma = Buffer.from(await (await get(`${EXPORT_BASE}/index_en.txt.lzma`)).arrayBuffer());
+  const index = execFileSync('python3', ['-I', '-c', code], { input: lzma }).toString('utf8');
+  const file = index.split(/\s+/).find((line) => line.startsWith('ExportManifest'));
+  if (!file) throw new Error('ExportManifest is not listed in the export index');
+  const text = (await (await get(`${EXPORT_BASE}/Manifest/${file}`)).text()).replace(/[\u0000-\u001f]/g, ' ');
+  return new Map(JSON.parse(text).Manifest.map((x) => [x.uniqueName, x.textureLocation]));
+}
 
 const RARITY = { Common: 'C', Uncommon: 'U', Rare: 'R', Legendary: 'L' };
 // Not mods you hunt for a build: Focus schools, internal set bonus entries, Rivens (each one is unique).
@@ -101,6 +123,17 @@ function pick(records) {
 
 async function main() {
   const pkg = JSON.parse(await readFile(path.join(ITEMS_DIR, 'package.json'), 'utf8'));
+  let previous = null;
+  try {
+    previous = JSON.parse(await readFile(OUT, 'utf8'));
+  } catch {}
+  let images = null;
+  try {
+    images = await loadImages();
+  } catch (err) {
+    console.warn(`Images: keeping the previous paths, DE's export could not be read (${err.message})`);
+  }
+  const img = (table, x) => (images ? images.get(x.uniqueName) ?? null : previous?.[table]?.[x.name]?.i ?? null);
   const mods = {};
   for (const m of pick(load('Mods.json').filter((m) => RARITY[m.rarity] && !SKIP_TYPE.test(m.type ?? '')))) {
     mods[m.name] = {
@@ -112,6 +145,7 @@ async function main() {
       dr: m.baseDrain ?? 0,
       x: Boolean(m.isUtility || m.isExilus),
       e: effects(m),
+      i: img('mods', m),
       w: m.wikiaUrl ?? null,
       d: bestDrops(m),
     };
@@ -120,7 +154,7 @@ async function main() {
   for (const a of pick(load('Arcanes.json'))) {
     // levelStats has one entry per rank including rank 0. A few records lack it: those are rank 5.
     const ranks = a.levelStats?.length ? a.levelStats.length - 1 : 5;
-    arcanes[a.name] = { t: (a.type ?? 'Arcane').replace(/ Arcane$/, ''), max: ranks, w: a.wikiaUrl ?? null, d: bestDrops(a) };
+    arcanes[a.name] = { t: (a.type ?? 'Arcane').replace(/ Arcane$/, ''), max: ranks, i: img('arcanes', a), w: a.wikiaUrl ?? null, d: bestDrops(a) };
   }
 
   // Frames and weapons, with what capacity and stats need. Base stats are at max rank.
@@ -152,22 +186,23 @@ async function main() {
         a: (c === 'Warframe' ? it.aura : it.stancePolarity) ?? null,
         x: it.exilusPolarity ?? null,
         cap: it.maxLevelCap ?? 30,
+        i: img('items', it),
         s,
       };
     }
   }
 
-  const out = { generatedAt: new Date().toISOString(), source: `@wfcd/items ${pkg.version}`, mods, arcanes, items };
-  let previous = null;
-  try {
-    previous = JSON.parse(await readFile(OUT, 'utf8'));
-  } catch {}
+  const out = { generatedAt: new Date().toISOString(), source: `@wfcd/items ${pkg.version}`, imageBase: EXPORT_BASE, mods, arcanes, items };
   if (previous && JSON.stringify({ ...previous, generatedAt: null }) === JSON.stringify({ ...out, generatedAt: null })) {
     console.log('mods.json unchanged');
     return;
   }
   await writeFile(OUT, JSON.stringify(out));
-  console.log(`mods.json: ${Object.keys(mods).length} mods, ${Object.keys(arcanes).length} arcanes, ${Object.keys(items).length} frames and weapons`);
+  const withImage = (o) => Object.values(o).filter((x) => x.i).length;
+  console.log(
+    `mods.json: ${Object.keys(mods).length} mods (${withImage(mods)} with images), ${Object.keys(arcanes).length} arcanes ` +
+      `(${withImage(arcanes)}), ${Object.keys(items).length} frames and weapons (${withImage(items)})`,
+  );
 }
 
 main().catch((err) => {

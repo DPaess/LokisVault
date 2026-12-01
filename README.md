@@ -54,12 +54,12 @@ Your inventory is stored in your browser (`localStorage`). Nothing is sent anywh
 
 ## Is this safe with DE's terms?
 
-Yes. The site never touches the game: no memory reading, no screen capture, no automation. The screenshot import only reads image files you saved and chose yourself, after the fact, the same way you would type the names by hand. It uses public community data, and market prices are fetched once a day by a GitHub Action that stays under warframe.market's rate limit.
+Yes. The site never touches the game: no memory reading, no screen capture, no automation. Mod, arcane and item pictures are loaded in your browser straight from DE's own [Public Export](https://content.warframe.com/PublicExport/index_en.txt.lzma), as DE's [Content Policy](https://www.warframe.com/contentpolicy) allows for free, non-commercial fan creations. They are never copied into this repository, and the site uses no Warframe or Digital Extremes logos. The screenshot import only reads image files you saved and chose yourself, after the fact, the same way you would type the names by hand. It uses public community data, and market prices are fetched once a day by a GitHub Action that stays under warframe.market's rate limit.
 
 ## Data sources
 
 * [WFCD/warframe-items](https://github.com/WFCD/warframe-items) (`@wfcd/items`): masterable items, prime sets, components and ducats, and for Builds the mods, arcanes, slot polarities, base stats and drop sources.
-* [DE's Public Export](https://content.warframe.com/PublicExport/index_en.txt.lzma): the recipes behind what each prime set costs.
+* [DE's Public Export](https://content.warframe.com/PublicExport/index_en.txt.lzma): the recipes behind what each prime set costs, and the in game images shown in Builds (loaded from DE's server, not stored here).
 * [The Warframe Wiki](https://wiki.warframe.com/): resources per planet and Dark Sector bonuses, kept by hand in `scripts/build-farm.mjs`.
 * The public world state for live Void Fissures: DE's own feed when browsers are allowed to read it, otherwise [WFCD's API](https://api.warframestat.us/) with node names from [WFCD/warframe-worldstate-data](https://github.com/WFCD/warframe-worldstate-data).
 * [WFCD/warframe-drop-data](https://github.com/WFCD/warframe-drop-data): relic reward tables and current mission drops, from DE's official drop tables.

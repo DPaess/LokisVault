@@ -1245,6 +1245,13 @@ function parseBuildLine(line) {
   return { part: resolveBuildPart(text), rank };
 }
 
+// In game images load straight from DE's Public Export in the browser (allowed for this free fan
+// site by DE's Content Policy, Danilo's call on 2026-12-01). They are never stored in the repo. A
+// missing image just leaves the card without art.
+const imgUrl = (path) => (path && MODS?.imageBase ? MODS.imageBase + path : null);
+const artImg = (path, cls = '') =>
+  imgUrl(path) ? `<img class="${cls}" src="${esc(imgUrl(path))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+
 // Polarities are shown as short codes, not DE's icons.
 const POL_CODE = { madurai: 'MAD', vazarin: 'VAZ', naramon: 'NAR', zenurik: 'ZEN', unairu: 'UNA', penjaga: 'PEN', umbra: 'UMB', universal: 'ANY' };
 const RARITY_NAME = { C: 'Common', U: 'Uncommon', R: 'Rare', L: 'Legendary' };
@@ -1259,6 +1266,7 @@ function modCard(name, { have, target, cost = null, pol = null, extra = '', attr
   const how = pol == null ? null : slotMatch(info.p, pol);
   const status = have == null ? 'Find' : target != null && have < target ? `Rank up R${have}→${target}` : `R${have}`;
   return `<div class="mod-card r-${info.r}${have == null ? ' missing' : ''}${cls}" ${attrs} title="${esc(`${name}: ${RARITY_NAME[info.r]} ${info.t} mod, ${polLabel(info.p)}, max rank ${info.max}`)}">
+    <div class="mod-art">${artImg(info.i)}</div>
     <div class="mod-top">
       ${pol != null ? `<span class="pol ${how}" title="Slot polarity ${polLabel(pol)}${how === 'match' ? ', matches' : how === 'mismatch' ? ', does not match' : ''}">${POL_CODE[pol] ?? '–'}</span>` : `<span class="pol">${POL_CODE[info.p] ?? '–'}</span>`}
       ${cost != null ? `<span class="cost${cost < 0 ? ' ok' : ''}" title="${cost < 0 ? 'Capacity it adds' : 'Capacity it uses'}">${cost < 0 ? `+${-cost}` : cost}</span>` : ''}
@@ -1312,7 +1320,7 @@ function slotEditor(b) {
   const left = modEndoLeft(m.name, m.rank);
   const targets = ['top', 'x', 'n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7'].filter((k) => k === key || (fitsSlot(b, m.name, k) && (!modAt(b, k) || fitsSlot(b, modAt(b, k).name, key))));
   return `<div class="slot-editor">
-    <div class="row"><b>${esc(m.name)}</b><span class="small muted">${RARITY_NAME[info.r]} ${esc(info.t)} mod · ${polLabel(info.p)} · max R${info.max}${info.w ? ` · <a href="${esc(info.w)}" target="_blank" rel="noopener">Wiki ↗</a>` : ''}</span></div>
+    <div class="row">${artImg(info.i, 'thumb')}<b>${esc(m.name)}</b><span class="small muted">${RARITY_NAME[info.r]} ${esc(info.t)} mod · ${polLabel(info.p)} · max R${info.max}${info.w ? ` · <a href="${esc(info.w)}" target="_blank" rel="noopener">Wiki ↗</a>` : ''}</span></div>
     ${have == null ? `<div class="small muted" style="margin-top:4px">Where: ${whereFrom({ ...info, w: null })}</div>` : ''}
     <div class="row" style="margin-top:8px">
       <label class="row small" title="Rank of your copy, empty if you do not have it. Shared by every build.">Your copy
@@ -1354,7 +1362,7 @@ function buildArcaneRow(b, a) {
   const info = MODS.arcanes[a.name];
   const need = arcaneCopies(a.rank);
   return `<tr>
-    <td>${esc(a.name)}<div class="small muted">${esc(info.t)} arcane · max R${info.max}</div>${a.have < need ? `<div class="small muted">${whereFrom(info)}</div>` : ''}</td>
+    <td><div class="row" style="flex-wrap:nowrap">${artImg(info.i, 'thumb')}<div>${esc(a.name)}<div class="small muted">${esc(info.t)} arcane · max R${info.max}</div>${a.have < need ? `<div class="small muted">${whereFrom(info)}</div>` : ''}</div></div></td>
     <td><input type="number" min="0" step="1" value="${a.have}" data-change="build-arc-have" data-name="${esc(a.name)}" data-focus="build-arc-have:${esc(b.id)}:${esc(a.name)}" aria-label="Copies of ${esc(a.name)} you have"></td>
     <td><input type="number" min="0" max="${info.max}" step="1" value="${a.rank}" data-change="build-arc-rank" data-name="${esc(a.name)}" data-focus="build-arc-rank:${esc(b.id)}:${esc(a.name)}" aria-label="Target rank for ${esc(a.name)}"></td>
     <td class="num">${fmtNum(Math.min(a.have, need))} / ${fmtNum(need)}</td>
@@ -1376,6 +1384,7 @@ function buildCard(b) {
   return `
     <article class="card build" data-build="${esc(b.id)}">
       <header>
+        ${artImg(it.i, 'item-icon')}
         <div class="grow">
           <h3>${esc(buildLabel(b))}</h3>
           <div class="row small muted">${b.name ? `${esc(b.item)} · ` : ''}${esc(it.t)} · comes with ${innate ? esc(innate) : 'no polarities'}</div>
@@ -1558,8 +1567,8 @@ VIEWS.builds = () => {
   const wallet = (k, label) =>
     `<label class="row small" style="margin-top:6px">You have <input type="number" min="0" step="1" value="${state.wallet[k] ?? 0}" data-change="wallet" data-k="${k}" data-focus="wallet:${k}" aria-label="${label} you have" style="width:120px"></label>`;
   const hunt = [
-    ...findMods.map(([name, e]) => ({ name, kind: 'Mod', need: '1', builds: e.builds, where: whereFrom(MODS.mods[name]) })),
-    ...[...n.arcanes].map(([name, e]) => ({ name, kind: 'Arcane', need: `${fmtNum(e.short)} copies`, builds: e.builds, where: whereFrom(MODS.arcanes[name]) })),
+    ...findMods.map(([name, e]) => ({ name, i: MODS.mods[name].i, kind: 'Mod', need: '1', builds: e.builds, where: whereFrom(MODS.mods[name]) })),
+    ...[...n.arcanes].map(([name, e]) => ({ name, i: MODS.arcanes[name].i, kind: 'Arcane', need: `${fmtNum(e.short)} copies`, builds: e.builds, where: whereFrom(MODS.arcanes[name]) })),
     ...[...n.shards].map(([name, count]) => ({ name: `${name} Archon Shard`, kind: 'Shard', need: fmtNum(count), builds: [], where: '' })),
     ...(n.forma ? [{ name: 'Forma', kind: 'Item', need: fmtNum(n.forma), builds: [], where: '' }] : []),
     ...Object.entries(n.potatoes).map(([name, count]) => ({ name, kind: 'Item', need: fmtNum(count), builds: [], where: '' })),
@@ -1582,7 +1591,7 @@ VIEWS.builds = () => {
                <thead><tr><th>Item</th><th>Kind</th><th class="num">Need</th><th>For</th><th>Where</th></tr></thead>
                <tbody>${hunt
                  .map(
-                   (h) => `<tr><td>${esc(h.name)}</td><td class="small muted">${h.kind}</td><td class="num">${h.need}</td>
+                   (h) => `<tr><td><div class="row" style="flex-wrap:nowrap">${artImg(h.i, 'thumb')}<span>${esc(h.name)}</span></div></td><td class="small muted">${h.kind}</td><td class="num">${h.need}</td>
                      <td class="small">${esc(h.builds.join(', '))}</td><td class="small muted">${h.where}</td></tr>`,
                  )
                  .join('')}</tbody>
