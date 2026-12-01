@@ -813,8 +813,8 @@ ACTIONS['wish-built'] = (el) => {
 // belong to one item each, so they are tracked per build. Each mod sits in a slot (aura, stance,
 // exilus or one of the eight normal ones) with that slot's polarity, which capacity needs.
 
-const POLARITIES = ['madurai', 'vazarin', 'naramon', 'zenurik', 'unairu', 'penjaga', 'umbra'];
-const polLabel = (p) => (p ? p[0].toUpperCase() + p.slice(1) : 'None');
+const POLARITIES = ['madurai', 'vazarin', 'naramon', 'zenurik', 'unairu', 'penjaga', 'umbra', 'universal'];
+const polLabel = (p) => (p === 'universal' ? 'Any' : p ? p[0].toUpperCase() + p.slice(1) : 'None');
 const SHARDS = ['Crimson', 'Azure', 'Amber', 'Violet', 'Emerald', 'Topaz'];
 const SLOTS = {
   Warframe: { aura: 1, exilus: 1, n: 8, arcanes: 2, shards: 5, potato: 'Orokin Reactor' },
@@ -895,6 +895,37 @@ function formaNeeded(b) {
     }
   }
   return n;
+}
+
+// ---- Capacity (rules from the wiki's Mods, Polarity and Aura pages, checked 2026-12-01) ----
+// A mod drains its base drain plus its rank. In a slot of its own polarity that is halved, rounded
+// up. In a slot of another polarity it goes up 25%, rounded to the nearest whole number (the wiki's
+// table: 2 to 5 drain gain 1, 6 to 9 gain 2). An Any slot (Omni Forma) halves every mod but Umbra
+// ones. Auras and stances add capacity instead: their value doubled when the polarity matches,
+// 80% rounded down when it does not. Total capacity is the item's rank, doubled by an Orokin
+// Reactor or Catalyst. Not confirmed by the wiki: how non Umbra mods behave in Umbra slots, which
+// is counted here as no modifier.
+function slotMatch(modPol, slotPol) {
+  if (!slotPol) return 'none';
+  if (slotPol === 'universal') return modPol === 'umbra' ? 'none' : 'match';
+  if (modPol === 'universal' || modPol === slotPol) return 'match';
+  if (slotPol === 'umbra') return 'none';
+  return 'mismatch';
+}
+function modCost(m) {
+  const info = MODS.mods[m.name];
+  const base = Math.abs(info.dr) + m.rank;
+  const how = slotMatch(info.p, m.pol);
+  if (m.slot === 'aura' || m.slot === 'stance') return -(how === 'match' ? base * 2 : how === 'mismatch' ? Math.floor(base * 0.8) : base);
+  return how === 'match' ? Math.ceil(base / 2) : how === 'mismatch' ? Math.round(base * 1.25) : base;
+}
+// Capacity of the plan at max rank, counting the Reactor or Catalyst when the plan has one.
+function buildCapacity(b) {
+  const it = MODS.items[b.item];
+  const base = it.cap * (b.potato ? 2 : 1);
+  const bonus = -sum(b.mods.filter((m) => m.slot === 'aura' || m.slot === 'stance').map(modCost));
+  const used = sum(b.mods.filter((m) => m.slot !== 'aura' && m.slot !== 'stance').map(modCost));
+  return { base, bonus, total: base + bonus, used };
 }
 
 const modDone = (m) => (modRank(m.name) ?? -1) >= m.rank;
@@ -1061,6 +1092,7 @@ function buildModRow(b, m) {
       data-focus="mod-have:${esc(b.id)}:${esc(m.name)}" aria-label="Rank of your ${esc(m.name)}, empty if you do not have it" title="Rank of your copy. Empty if you do not have it. Shared by every build."></td>
     <td><input type="number" min="0" max="${info.max}" step="1" value="${m.rank}" data-change="build-mod-rank" data-name="${esc(m.name)}"
       data-focus="build-mod-rank:${esc(b.id)}:${esc(m.name)}" aria-label="Target rank for ${esc(m.name)}"></td>
+    <td class="num" title="${m.slot === 'aura' || m.slot === 'stance' ? 'Capacity this adds' : 'Capacity this uses'} at the target rank">${((c) => (c < 0 ? `<span class="ok">+${-c}</span>` : c))(modCost(m))}</td>
     <td class="num">${left ? fmtNum(left) : '–'}</td>
     <td>${status}</td>
     <td><button class="small ghost danger" data-action="build-mod-remove" data-name="${esc(m.name)}" title="Remove from this build">✕</button></td>
@@ -1085,6 +1117,8 @@ function buildCard(b) {
   const cat = it.c;
   const slots = SLOTS[cat];
   const prog = buildProgress(b);
+  const cap = buildCapacity(b);
+  const over = cap.used - cap.total;
   const forma = formaNeeded(b);
   const endo = sum(b.mods.map((m) => modEndoLeft(m.name, m.rank)));
   const mods = [...b.mods].sort((x, y) => SLOT_ORDER[x.slot] - SLOT_ORDER[y.slot]);
@@ -1110,9 +1144,18 @@ function buildCard(b) {
 
       <h4>Mods</h4>
       ${
+        b.mods.length
+          ? `<div class="row small" style="margin-bottom:6px">
+               <span>Capacity <b class="${over > 0 ? 'miss' : 'ok'}">${cap.used} / ${cap.total}</b></span>
+               <span class="muted">rank ${it.cap}${b.potato ? ` doubled by the ${esc(slots.potato)}` : ''}${cap.bonus ? `, ${cap.bonus > 0 ? '+' : ''}${cap.bonus} from the ${cat === 'Melee' ? 'stance' : 'aura'}` : ''}</span>
+               ${over > 0 ? `<span class="miss">${over} over: polarize more slots${b.potato ? '' : `, or plan an ${esc(slots.potato)}`}</span>` : ''}
+             </div>`
+          : ''
+      }
+      ${
         mods.length
           ? `<div class="table-wrap"><table>
-              <thead><tr><th>Mod</th><th>Slot</th><th title="Polarity of the slot. ✓ marks the mod's own polarity">Polarity</th><th title="Rank of your copy, empty if you do not have it">You have</th><th>Target</th><th class="num">Endo left</th><th></th><th></th></tr></thead>
+              <thead><tr><th>Mod</th><th>Slot</th><th title="Polarity of the slot. ✓ marks the mod's own polarity">Polarity</th><th title="Rank of your copy, empty if you do not have it">You have</th><th>Target</th><th class="num" title="Capacity at the target rank in this slot">Cost</th><th class="num">Endo left</th><th></th><th></th></tr></thead>
               <tbody>${mods.map((m) => buildModRow(b, m)).join('')}</tbody>
             </table></div>`
           : ''
