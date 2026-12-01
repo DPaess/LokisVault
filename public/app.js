@@ -235,7 +235,7 @@ const stat = (label, value, sub = '', extra = '') =>
 
 // Long pages render a first batch and grow on demand, instead of drawing hundreds of rows at once.
 // The count resets whenever that page's filters change (filters is any JSON-able value).
-const PAGE_SIZE = { relics: 24, parts: 50, wishlist: 12, mastery: 60, trade: 50, missions: 40 };
+const PAGE_SIZE = { relics: 24, parts: 50, wishlist: 12, mastery: 60, trade: 50, missions: 40, mods: 60 };
 const pages = {}; // key -> { sig, limit }
 function page(key, items, filters = null) {
   const sig = JSON.stringify(filters);
@@ -823,7 +823,6 @@ const SLOTS = {
   Melee: { stance: 1, exilus: 1, n: 8, arcanes: 1, shards: 0, potato: 'Orokin Catalyst' },
 };
 const SLOT_LABEL = { aura: 'Aura', stance: 'Stance', exilus: 'Exilus', n: 'Normal' };
-const SLOT_ORDER = { aura: 0, stance: 0, exilus: 1, n: 2 };
 // Which mod and arcane types fit each kind of item (shotgun mods go on primaries).
 const MOD_TYPES = { Warframe: ['Warframe'], Primary: ['Primary', 'Shotgun'], Secondary: ['Secondary'], Melee: ['Melee', 'Stance'] };
 const ARCANE_TYPES = { Warframe: ['Warframe'], Primary: ['Primary', 'Shotgun', 'Bow'], Secondary: ['Secondary'], Melee: ['Melee'] };
@@ -841,20 +840,91 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 
 const clampInt = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.floor(Number(v)) || 0));
 
+// Slots are laid out like the game's upgrade screen: "top" is the aura (frames) or stance (melee),
+// "x" the exilus, "n0" to "n7" the eight normal slots left to right, top row first. Polarity belongs
+// to the slot (b.pols), and starts as the polarities the item comes with, in the order the game
+// data lists them.
+const keyOf = (m) => (m.slot === 'n' ? `n${m.pos}` : m.slot === 'exilus' ? 'x' : 'top');
+const modAt = (b, key) => b.mods.find((m) => keyOf(m) === key) ?? null;
+const polAt = (b, key) => (key === 'top' ? b.pols.top : key === 'x' ? b.pols.x : b.pols.n[Number(key.slice(1))] ?? '');
+const slotPol = (b, m) => polAt(b, keyOf(m));
+const innatePols = (it) => ({
+  n: Array.from({ length: 8 }, (_, i) => (POLARITIES.includes(it?.p?.[i]) ? it.p[i] : '')),
+  top: POLARITIES.includes(it?.a) ? it.a : '',
+  x: POLARITIES.includes(it?.x) ? it.x : '',
+});
+const slotName = (b, key) => (key === 'top' ? (buildCat(b) === 'Melee' ? 'Stance' : 'Aura') : key === 'x' ? 'Exilus' : `Slot ${Number(key.slice(1)) + 1}`);
+// Whether a mod can sit in a slot: auras and stances only on top, exilus only for utility mods.
+function fitsSlot(b, name, key) {
+  const info = MODS.mods[name];
+  const top = info.c === 'AURA' || info.t === 'Stance';
+  if (key === 'top') return top && Boolean(SLOTS[buildCat(b)].aura || SLOTS[buildCat(b)].stance);
+  if (key === 'x') return !top && info.x && Boolean(SLOTS[buildCat(b)].exilus);
+  return !top;
+}
+function placeAt(b, m, key) {
+  if (key === 'top') {
+    m.slot = buildCat(b) === 'Melee' ? 'stance' : 'aura';
+    delete m.pos;
+  } else if (key === 'x') {
+    m.slot = 'exilus';
+    delete m.pos;
+  } else {
+    m.slot = 'n';
+    m.pos = Number(key.slice(1));
+  }
+}
+// Moves a mod to a slot, swapping with the mod there when both fit. Returns an error text.
+function moveMod(b, m, key) {
+  if (!m || keyOf(m) === key) return null;
+  if (!fitsSlot(b, m.name, key)) return `${m.name} does not fit the ${slotName(b, key).toLowerCase()} slot`;
+  const other = modAt(b, key);
+  const from = keyOf(m);
+  if (other && !fitsSlot(b, other.name, from)) return `${other.name} cannot move to the ${slotName(b, from).toLowerCase()} slot`;
+  placeAt(b, m, key);
+  if (other) placeAt(b, other, from);
+  return null;
+}
+// A free normal slot for a mod: the one asked for, else one of the mod's polarity, else one
+// without a polarity, else any.
+function freeNormal(b, pol, want = null) {
+  const free = [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => !modAt(b, `n${i}`));
+  if (want != null && free.includes(want)) return want;
+  return free.find((i) => pol && b.pols.n[i] === pol) ?? free.find((i) => !b.pols.n[i]) ?? free[0] ?? null;
+}
+
 // Used by sanitize(): keeps only what a build can hold. Without mods.json names cannot be checked.
 function cleanBuild(b) {
   if (!b || typeof b !== 'object') return null;
   const item = String(b.item ?? '').trim();
   if (!item || (MODS && !MODS.items[item])) return null;
-  const slots = SLOTS[MODS?.items[item]?.c ?? 'Warframe'];
-  const mods = [];
+  const it = MODS?.items[item];
+  const slots = SLOTS[it?.c ?? 'Warframe'];
+  const pol = (v) => (POLARITIES.includes(v) ? v : '');
+  // Builds saved before slots had positions kept a polarity on each mod: those are moved over.
+  const old = !(b.pols && typeof b.pols === 'object');
+  const pols = old
+    ? innatePols(it)
+    : { n: Array.from({ length: 8 }, (_, i) => pol(b.pols.n?.[i])), top: pol(b.pols.top), x: pol(b.pols.x) };
+  const out = { pols, mods: [] };
   for (const m of Array.isArray(b.mods) ? b.mods : []) {
     const info = MODS?.mods[m?.name];
-    if (!m?.name || (MODS && !info) || mods.some((x) => x.name === m.name)) continue;
+    if (!m?.name || (MODS && !info) || out.mods.some((x) => x.name === m.name)) continue;
     const slot = SLOT_LABEL[m.slot] && (m.slot === 'n' || slots[m.slot]) ? m.slot : 'n';
-    if (mods.filter((x) => x.slot === slot).length >= (slots[slot] ?? 0)) continue;
-    mods.push({ name: m.name, rank: clampInt(m.rank, 0, info?.max ?? 10), slot, pol: POLARITIES.includes(m.pol) ? m.pol : '' });
+    const mod = { name: m.name, rank: clampInt(m.rank, 0, info?.max ?? 10), slot };
+    if (slot === 'n') {
+      const want = Number.isInteger(m.pos) && m.pos >= 0 && m.pos < 8 ? m.pos : null;
+      const pos = freeNormal(out, old ? pol(m.pol) : '', want);
+      if (pos == null) continue;
+      mod.pos = pos;
+      if (old && pol(m.pol) && pols.n[pos] !== m.pol) pols.n[pos] = m.pol;
+    } else {
+      if (out.mods.some((x) => x.slot === slot)) continue;
+      if (old && pol(m.pol)) pols[slot === 'exilus' ? 'x' : 'top'] = m.pol;
+    }
+    out.mods.push(mod);
   }
+  const mods = out.mods;
   const arcanes = [];
   for (const a of Array.isArray(b.arcanes) ? b.arcanes : []) {
     const info = MODS?.arcanes[a?.name];
@@ -870,6 +940,7 @@ function cleanBuild(b) {
     item,
     name: String(b.name ?? '').trim().slice(0, 60),
     link: /^https:\/\/\S+$/.test(String(b.link ?? '')) ? String(b.link).slice(0, 500) : '',
+    pols,
     mods,
     arcanes,
     shards,
@@ -879,23 +950,15 @@ function cleanBuild(b) {
   };
 }
 
-// Forma the plan needs: every slot polarity the item does not come with. Innate normal polarities
-// can sit under any normal mod, so those are matched as a pool.
+// Forma the plan needs: every slot whose polarity differs from the one the item comes with.
 function formaNeeded(b) {
-  const it = MODS.items[b.item];
-  const pool = [...it.p];
-  let n = 0;
-  for (const m of b.mods) {
-    if (!m.pol) continue;
-    if (m.slot === 'aura' || m.slot === 'stance') n += m.pol !== it.a ? 1 : 0;
-    else if (m.slot === 'exilus') n += m.pol !== it.x ? 1 : 0;
-    else {
-      const i = pool.indexOf(m.pol);
-      if (i >= 0) pool.splice(i, 1);
-      else n++;
-    }
-  }
-  return n;
+  const it = innatePols(MODS.items[b.item]);
+  const slots = SLOTS[buildCat(b)];
+  return (
+    b.pols.n.filter((p, i) => p !== it.n[i]).length +
+    (slots.aura || slots.stance ? (b.pols.top !== it.top ? 1 : 0) : 0) +
+    (slots.exilus && b.pols.x !== it.x ? 1 : 0)
+  );
 }
 
 // ---- Capacity (rules from the wiki's Mods, Polarity and Aura pages, checked 2026-12-01) ----
@@ -913,10 +976,10 @@ function slotMatch(modPol, slotPol) {
   if (slotPol === 'umbra') return 'none';
   return 'mismatch';
 }
-function modCost(m) {
+function modCost(b, m) {
   const info = MODS.mods[m.name];
   const base = Math.abs(info.dr) + m.rank;
-  const how = slotMatch(info.p, m.pol);
+  const how = slotMatch(info.p, slotPol(b, m));
   if (m.slot === 'aura' || m.slot === 'stance') return -(how === 'match' ? base * 2 : how === 'mismatch' ? Math.floor(base * 0.8) : base);
   return how === 'match' ? Math.ceil(base / 2) : how === 'mismatch' ? Math.round(base * 1.25) : base;
 }
@@ -924,15 +987,15 @@ function modCost(m) {
 function buildCapacity(b) {
   const it = MODS.items[b.item];
   const base = it.cap * (b.potato ? 2 : 1);
-  const bonus = -sum(b.mods.filter((m) => m.slot === 'aura' || m.slot === 'stance').map(modCost));
-  const used = sum(b.mods.filter((m) => m.slot !== 'aura' && m.slot !== 'stance').map(modCost));
+  const bonus = -sum(b.mods.filter((m) => m.slot === 'aura' || m.slot === 'stance').map((m) => modCost(b, m)));
+  const used = sum(b.mods.filter((m) => m.slot !== 'aura' && m.slot !== 'stance').map((m) => modCost(b, m)));
   return { base, bonus, total: base + bonus, used };
 }
 
 // ---- Stats (approximate): base stats from the game data plus the effects mods spell out ----
 // Mod values grow evenly with rank, so a mod at rank r gives (r + 1) / (max + 1) of its max value.
 // Conditional effects (On Kill, stacks, combo) count only when switched on, at full stacks.
-// Elements combine in the order the mods were added, then the weapon's own element: Heat + Cold is
+// Elements combine in slot order (left to right, top row first, then the exilus), then the weapon's own element: Heat + Cold is
 // Blast, Heat + Electricity Radiation, Heat + Toxin Gas, Cold + Electricity Magnetic, Cold + Toxin
 // Viral, Electricity + Toxin Corrosive.
 const PHYSICAL = ['impact', 'puncture', 'slash'];
@@ -945,7 +1008,8 @@ const capWord = (w) => w[0].toUpperCase() + w.slice(1);
 function buildBonuses(b) {
   const pct = {};
   const order = [];
-  for (const m of b.mods) {
+  const at = (m) => (m.slot === 'n' ? m.pos : m.slot === 'exilus' ? 8 : -1);
+  for (const m of [...b.mods].sort((x, y) => at(x) - at(y))) {
     const info = MODS.mods[m.name];
     for (const [key, value, cond, stacks] of info.e ?? []) {
       if (cond && !b.cond.includes(m.name)) continue;
@@ -1131,8 +1195,9 @@ function resolveBuildPart(text) {
 }
 const itemIndex = () => (itemIndex.map ??= new Map(Object.keys(MODS.items).map((n) => [norm(n), n])));
 
-// Adds a mod or arcane to a build at a target rank (max when not given). Returns an error text.
-function addToBuild(b, part, rank) {
+// Adds a mod or arcane to a build at a target rank (max when not given), in the slot asked for
+// when it is free and fits. Returns an error text.
+function addToBuild(b, part, rank, key = null) {
   const cat = buildCat(b);
   const slots = SLOTS[cat];
   if (part.kind === 'arcane') {
@@ -1149,23 +1214,18 @@ function addToBuild(b, part, rank) {
   // Augments name their frame ("Nekros"), which the item name starts with ("Nekros Prime").
   if (cat === 'Warframe' && info.c && !['WARFRAME', 'AURA'].includes(info.c) && !b.item.startsWith(info.c))
     return `${part.name} is an augment for ${info.c}`;
-  const used = (slot) => b.mods.filter((m) => m.slot === slot).length;
-  const it = MODS.items[b.item];
-  let slot = null;
-  if (info.c === 'AURA') slot = slots.aura && !used('aura') ? 'aura' : null;
-  else if (info.t === 'Stance') slot = slots.stance && !used('stance') ? 'stance' : null;
-  else if (info.x && slots.exilus && !used('exilus')) slot = 'exilus';
-  else if (used('n') < slots.n) slot = 'n';
-  if (!slot) return `No free slot for ${part.name}`;
-  // The slot polarity starts as one the item already has, when it fits the mod.
-  let pol = '';
-  if (slot === 'aura' || slot === 'stance') pol = it.a ?? '';
-  else if (slot === 'exilus') pol = it.x ?? '';
+  let at = null;
+  if (key && !modAt(b, key) && fitsSlot(b, part.name, key)) at = key;
+  else if (info.c === 'AURA' || info.t === 'Stance') at = fitsSlot(b, part.name, 'top') && !modAt(b, 'top') ? 'top' : null;
+  else if (info.x && slots.exilus && !modAt(b, 'x')) at = 'x';
   else {
-    const taken = b.mods.filter((m) => m.slot === 'n' && m.pol === info.p).length;
-    if (it.p.filter((p) => p === info.p).length > taken) pol = info.p;
+    const pos = freeNormal(b, info.p);
+    at = pos == null ? null : `n${pos}`;
   }
-  b.mods.push({ name: part.name, rank: Math.min(rank ?? info.max, info.max), slot, pol });
+  if (!at) return `No free slot for ${part.name}`;
+  const m = { name: part.name, rank: Math.min(rank ?? info.max, info.max) };
+  placeAt(b, m, at);
+  b.mods.push(m);
   return null;
 }
 
@@ -1185,41 +1245,109 @@ function parseBuildLine(line) {
   return { part: resolveBuildPart(text), rank };
 }
 
-const polSelect = (b, m) =>
-  `<select data-change="build-mod-pol" data-name="${esc(m.name)}" aria-label="Slot polarity for ${esc(m.name)}" title="The polarity of the slot this mod sits in">
-    ${['', ...POLARITIES].map((p) => `<option value="${p}"${p === m.pol ? ' selected' : ''}>${polLabel(p)}${p && p === MODS.mods[m.name]?.p ? ' ✓' : ''}</option>`).join('')}
-  </select>`;
+// Polarities are shown as short codes, not DE's icons.
+const POL_CODE = { madurai: 'MAD', vazarin: 'VAZ', naramon: 'NAR', zenurik: 'ZEN', unairu: 'UNA', penjaga: 'PEN', umbra: 'UMB', universal: 'ANY' };
+const RARITY_NAME = { C: 'Common', U: 'Uncommon', R: 'Rare', L: 'Legendary' };
+const selected = (b) => (ui.buildSel?.id === b.id ? ui.buildSel.key : null);
 
-function slotCell(b, m) {
-  const info = MODS.mods[m.name];
-  const slots = SLOTS[buildCat(b)];
-  if (m.slot === 'aura' || m.slot === 'stance' || !info.x || !slots.exilus) return SLOT_LABEL[m.slot];
-  return `<select data-change="build-mod-slot" data-name="${esc(m.name)}" aria-label="Slot for ${esc(m.name)}">
-    ${['n', 'exilus'].map((s) => `<option value="${s}"${s === m.slot ? ' selected' : ''}>${SLOT_LABEL[s]}</option>`).join('')}
-  </select>`;
+// Rank pips: filled up to the rank of your copy, outlined up to the target.
+const pips = (have, target, max) =>
+  max ? `<span class="pips">${Array.from({ length: max }, (_, i) => `<i class="${have != null && i < have ? 'have' : i < target ? 'want' : ''}"></i>`).join('')}</span>` : '';
+
+function modCard(name, { have, target, cost = null, pol = null, extra = '', attrs = '', cls = '' }) {
+  const info = MODS.mods[name];
+  const how = pol == null ? null : slotMatch(info.p, pol);
+  const status = have == null ? 'Find' : target != null && have < target ? `Rank up R${have}→${target}` : `R${have}`;
+  return `<div class="mod-card r-${info.r}${have == null ? ' missing' : ''}${cls}" ${attrs} title="${esc(`${name}: ${RARITY_NAME[info.r]} ${info.t} mod, ${polLabel(info.p)}, max rank ${info.max}`)}">
+    <div class="mod-top">
+      ${pol != null ? `<span class="pol ${how}" title="Slot polarity ${polLabel(pol)}${how === 'match' ? ', matches' : how === 'mismatch' ? ', does not match' : ''}">${POL_CODE[pol] ?? '–'}</span>` : `<span class="pol">${POL_CODE[info.p] ?? '–'}</span>`}
+      ${cost != null ? `<span class="cost${cost < 0 ? ' ok' : ''}" title="${cost < 0 ? 'Capacity it adds' : 'Capacity it uses'}">${cost < 0 ? `+${-cost}` : cost}</span>` : ''}
+    </div>
+    <div class="mod-name">${esc(name)}</div>
+    ${pips(have, target ?? 0, info.max)}
+    <div class="mod-status ${have == null ? 'miss' : target != null && have < target ? 'gold' : 'ok'}">${status}</div>
+    ${extra}
+  </div>`;
 }
 
-function buildModRow(b, m) {
+function slotHtml(b, key) {
+  const m = modAt(b, key);
+  const pol = polAt(b, key);
+  const sel = selected(b) === key ? ' sel' : '';
+  if (!m)
+    return `<button type="button" class="slot empty${sel}" data-action="build-select" data-key="${key}" data-slot-drop="${key}" aria-label="${esc(slotName(b, key))}, empty">
+      ${pol ? `<span class="pol">${POL_CODE[pol]}</span>` : ''}<span class="slot-label">${esc(slotName(b, key))}</span><span class="plus">+</span>
+    </button>`;
+  return modCard(m.name, {
+    have: modRank(m.name),
+    target: m.rank,
+    cost: modCost(b, m),
+    pol,
+    cls: ` slot${sel}`,
+    attrs: `draggable="true" role="button" tabindex="0" data-action="build-select" data-key="${key}" data-slot-drop="${key}"`,
+  });
+}
+
+// The panel under the grid for the slot you clicked: polarity, and the mod in it.
+function slotEditor(b) {
+  const key = selected(b);
+  if (!key) return '<div class="small muted" style="margin-top:6px">Click a slot to edit it or set its polarity. Drag a mod onto another slot to move or swap it.</div>';
+  const m = modAt(b, key);
+  const pol = polAt(b, key);
+  const polSelect = `<label class="row small">Slot polarity
+    <select data-change="build-slot-pol" data-key="${key}">${['', ...POLARITIES].map((p) => `<option value="${p}"${p === pol ? ' selected' : ''}>${polLabel(p)}</option>`).join('')}</select></label>`;
+  if (!m) {
+    const cat = buildCat(b);
+    return `<div class="slot-editor">
+      <div class="row"><b>${esc(slotName(b, key))}</b><span class="muted small">empty</span><span class="spacer"></span>${polSelect}</div>
+      <form class="toolbar" data-form="build-add" style="margin:8px 0 0">
+        <input type="hidden" name="key" value="${key}">
+        <input class="grow" name="name" list="dl-build-${cat}" placeholder="Mod for this slot" autocomplete="off" data-focus="build-slot-add:${esc(b.id)}" required>
+        <button class="primary small">Put here</button>
+      </form>
+    </div>`;
+  }
   const info = MODS.mods[m.name];
   const have = modRank(m.name);
   const left = modEndoLeft(m.name, m.rank);
-  const status =
-    have == null ? '<span class="badge vault">Find</span>'
-    : have < m.rank ? `<span class="badge gold">Rank up</span>`
-    : '<span class="badge farm">Done</span>';
-  return `<tr>
-    <td>${esc(m.name)}<div class="small muted">${esc(info.t)} · ${polLabel(info.p)} · max R${info.max}</div>${have == null ? `<div class="small muted">${whereFrom(info)}</div>` : ''}</td>
-    <td class="small">${slotCell(b, m)}</td>
-    <td>${polSelect(b, m)}</td>
-    <td><input type="number" min="0" max="${info.max}" step="1" value="${have ?? ''}" placeholder="–" data-change="mod-have" data-name="${esc(m.name)}"
-      data-focus="mod-have:${esc(b.id)}:${esc(m.name)}" aria-label="Rank of your ${esc(m.name)}, empty if you do not have it" title="Rank of your copy. Empty if you do not have it. Shared by every build."></td>
-    <td><input type="number" min="0" max="${info.max}" step="1" value="${m.rank}" data-change="build-mod-rank" data-name="${esc(m.name)}"
-      data-focus="build-mod-rank:${esc(b.id)}:${esc(m.name)}" aria-label="Target rank for ${esc(m.name)}"></td>
-    <td class="num" title="${m.slot === 'aura' || m.slot === 'stance' ? 'Capacity this adds' : 'Capacity this uses'} at the target rank">${((c) => (c < 0 ? `<span class="ok">+${-c}</span>` : c))(modCost(m))}</td>
-    <td class="num">${left ? fmtNum(left) : '–'}</td>
-    <td>${status}</td>
-    <td><button class="small ghost danger" data-action="build-mod-remove" data-name="${esc(m.name)}" title="Remove from this build">✕</button></td>
-  </tr>`;
+  const targets = ['top', 'x', 'n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7'].filter((k) => k === key || (fitsSlot(b, m.name, k) && (!modAt(b, k) || fitsSlot(b, modAt(b, k).name, key))));
+  return `<div class="slot-editor">
+    <div class="row"><b>${esc(m.name)}</b><span class="small muted">${RARITY_NAME[info.r]} ${esc(info.t)} mod · ${polLabel(info.p)} · max R${info.max}${info.w ? ` · <a href="${esc(info.w)}" target="_blank" rel="noopener">Wiki ↗</a>` : ''}</span></div>
+    ${have == null ? `<div class="small muted" style="margin-top:4px">Where: ${whereFrom({ ...info, w: null })}</div>` : ''}
+    <div class="row" style="margin-top:8px">
+      <label class="row small" title="Rank of your copy, empty if you do not have it. Shared by every build.">Your copy
+        <input type="number" min="0" max="${info.max}" step="1" value="${have ?? ''}" placeholder="none" data-change="mod-have" data-name="${esc(m.name)}" data-focus="mod-have:${esc(b.id)}:${esc(m.name)}" style="width:70px"></label>
+      <label class="row small">Target rank
+        <input type="number" min="0" max="${info.max}" step="1" value="${m.rank}" data-change="build-mod-rank" data-name="${esc(m.name)}" data-focus="build-mod-rank:${esc(b.id)}:${esc(m.name)}" style="width:70px"></label>
+      ${polSelect}
+      ${targets.length > 1 ? `<label class="row small">Move to <select data-change="build-mod-move" data-name="${esc(m.name)}">${targets.map((k) => `<option value="${k}"${k === key ? ' selected' : ''}>${esc(slotName(b, k))}</option>`).join('')}</select></label>` : ''}
+      <span class="spacer"></span>
+      <span class="small muted">${left ? `${fmtNum(left)} Endo to go` : have == null ? '' : 'Ranked'}</span>
+      <button class="small ghost danger" data-action="build-mod-remove" data-name="${esc(m.name)}">Remove</button>
+    </div>
+  </div>`;
+}
+
+function modGrid(b) {
+  const it = MODS.items[b.item];
+  const slots = SLOTS[it.c];
+  const cap = buildCapacity(b);
+  const over = cap.used - cap.total;
+  return `<div class="modgrid">
+    <div class="slot-top">
+      ${slots.aura || slots.stance ? slotHtml(b, 'top') : '<span></span>'}
+      <div class="cap-box" title="Capacity at the target ranks: rank ${it.cap}${b.potato ? `, doubled by the ${slots.potato}` : ''}${cap.bonus ? `, ${cap.bonus > 0 ? '+' : ''}${cap.bonus} from the ${it.c === 'Melee' ? 'stance' : 'aura'}` : ''}">
+        <span class="muted small">Capacity</span>
+        <b class="${over > 0 ? 'miss' : 'ok'}">${cap.total - cap.used}</b>
+        <span class="small muted">${cap.used} of ${cap.total} used</span>
+        ${over > 0 ? `<span class="small miss">${over} over</span>` : ''}
+      </div>
+      ${slots.exilus ? slotHtml(b, 'x') : '<span></span>'}
+    </div>
+    <div class="slot-grid">${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => slotHtml(b, `n${i}`)).join('')}</div>
+  </div>
+  ${over > 0 ? `<div class="small miss" style="margin-top:6px">${over} over capacity: polarize more slots${b.potato ? '' : ` or plan an ${esc(slots.potato)}`}.</div>` : ''}
+  ${slotEditor(b)}`;
 }
 
 function buildArcaneRow(b, a) {
@@ -1240,11 +1368,8 @@ function buildCard(b) {
   const cat = it.c;
   const slots = SLOTS[cat];
   const prog = buildProgress(b);
-  const cap = buildCapacity(b);
-  const over = cap.used - cap.total;
   const forma = formaNeeded(b);
   const endo = sum(b.mods.map((m) => modEndoLeft(m.name, m.rank)));
-  const mods = [...b.mods].sort((x, y) => SLOT_ORDER[x.slot] - SLOT_ORDER[y.slot]);
   const innate = [it.a && `${cat === 'Melee' ? 'stance' : 'aura'} ${polLabel(it.a)}`, it.x && `exilus ${polLabel(it.x)}`, it.p.length && it.p.map(polLabel).join(', ')]
     .filter(Boolean)
     .join(' · ');
@@ -1266,23 +1391,7 @@ function buildCard(b) {
       <div class="small muted" style="margin-top:4px">${prog.total ? `${fmtNum(prog.done, 1)} of ${prog.total} steps done` : 'Add mods and arcanes below'}${endo ? ` · ${fmtNum(endo)} Endo to rank` : ''}</div>
 
       <h4>Mods</h4>
-      ${
-        b.mods.length
-          ? `<div class="row small" style="margin-bottom:6px">
-               <span>Capacity <b class="${over > 0 ? 'miss' : 'ok'}">${cap.used} / ${cap.total}</b></span>
-               <span class="muted">rank ${it.cap}${b.potato ? ` doubled by the ${esc(slots.potato)}` : ''}${cap.bonus ? `, ${cap.bonus > 0 ? '+' : ''}${cap.bonus} from the ${cat === 'Melee' ? 'stance' : 'aura'}` : ''}</span>
-               ${over > 0 ? `<span class="miss">${over} over: polarize more slots${b.potato ? '' : `, or plan an ${esc(slots.potato)}`}</span>` : ''}
-             </div>`
-          : ''
-      }
-      ${
-        mods.length
-          ? `<div class="table-wrap"><table>
-              <thead><tr><th>Mod</th><th>Slot</th><th title="Polarity of the slot. ✓ marks the mod's own polarity">Polarity</th><th title="Rank of your copy, empty if you do not have it">You have</th><th>Target</th><th class="num" title="Capacity at the target rank in this slot">Cost</th><th class="num">Endo left</th><th></th><th></th></tr></thead>
-              <tbody>${mods.map((m) => buildModRow(b, m)).join('')}</tbody>
-            </table></div>`
-          : ''
-      }
+      ${modGrid(b)}
       <form class="toolbar" data-form="build-add" style="margin-top:8px">
         <input class="grow" name="name" list="dl-build-${cat}" placeholder="Add a mod or arcane, e.g. ${cat === 'Warframe' ? 'Primed Continuity' : cat === 'Melee' ? 'Primed Reach' : 'Serration'}" autocomplete="off" data-focus="build-add:${esc(b.id)}" required>
         <button class="primary small">Add</button>
@@ -1347,8 +1456,99 @@ function buildCard(b) {
     </article>`;
 }
 
+// Builds or your mod collection, switched at the top of the tab.
+const buildsTabs = (cur) =>
+  `<div class="toolbar">${[['builds', 'Builds'], ['mods', 'My mods']]
+    .map(([v, l]) => `<button class="small${cur === v ? ' primary' : ''}" data-action="builds-view" data-view="${v}">${l}</button>`)
+    .join('')}</div>`;
+ACTIONS['builds-view'] = (el) => {
+  (ui.builds ??= {}).view = el.dataset.view;
+  render();
+};
+
+const MOD_GROUPS = ['Warframe', 'Primary', 'Shotgun', 'Secondary', 'Melee', 'Stance'];
+// Every mod you own, and the ones your builds still need, as cards.
+function modsCollection() {
+  const f = (ui.mods ??= { q: '', type: '', need: false });
+  const need = buildNeeds().mods;
+  const q = norm(f.q);
+  const names = [...new Set([...Object.keys(state.mods), ...need.keys()])]
+    .filter((n) => MODS.mods[n])
+    .filter((n) => (!q || norm(n).includes(q)) && (!f.type || MODS.mods[n].t === f.type) && (!f.need || need.has(n)))
+    .sort((a, b) => (modRank(a) == null) - (modRank(b) == null) || a.localeCompare(b));
+  const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
+  const pg = page('mods', names, f);
+  const owned = Object.keys(state.mods).length;
+  return `
+    ${head('My mods', 'The mods you own and their rank, shared by every build. Mods your builds need but you do not have yet show dashed. Set a rank on a card, or add mods below.')}
+    ${buildsTabs('mods')}
+    <form class="toolbar" data-form="mods-add">
+      <input class="grow" name="name" list="dl-all-mods" placeholder="Add a mod you own, e.g. Serration R10" autocomplete="off" data-focus="mods-add" required>
+      <button class="primary">Add</button>
+    </form>
+    <div class="toolbar">
+      <input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="mods-q" data-focus="mods-q">
+      <label class="field">Type<select data-change="mods-filter" data-key="type">${opt('', 'All', f.type)}${MOD_GROUPS.map((t) => opt(t, t, f.type)).join('')}</select></label>
+      <label class="row small"><input type="checkbox" data-change="mods-filter" data-key="need" ${f.need ? 'checked' : ''}> Used by my builds</label>
+      <span class="muted small">${owned} owned · ${names.length} shown</span>
+    </div>
+    ${
+      names.length
+        ? `<div class="mod-coll">${pg.items
+            .map((n) => {
+              const info = MODS.mods[n];
+              const have = modRank(n);
+              const uses = need.get(n);
+              return modCard(n, {
+                have,
+                target: uses?.rank ?? null,
+                extra: `${uses ? `<div class="small muted mod-uses" title="${esc(uses.builds.join(', '))}">★ ${esc(uses.builds.join(', '))}</div>` : ''}
+                  <div class="row mod-ctl">
+                    ${
+                      have == null
+                        ? `<button class="small" data-action="mod-got" data-name="${esc(n)}">I have it</button>${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where ↗</a>` : ''}`
+                        : `<input type="number" min="0" max="${info.max}" step="1" value="${have}" data-change="mod-have" data-name="${esc(n)}" data-focus="coll:${esc(n)}" aria-label="Rank of your ${esc(n)}">
+                           ${have < info.max ? `<button class="small" data-action="mod-max" data-name="${esc(n)}" title="Set to max rank">Max</button>` : ''}
+                           <button class="small ghost danger" data-action="mod-forget" data-name="${esc(n)}" title="I do not have it">✕</button>`
+                    }
+                  </div>`,
+              });
+            })
+            .join('')}</div>${pg.more}`
+        : `<div class="empty">${owned ? 'No mod matches these filters.' : 'No mods yet. Add the ones you own above, or set their rank inside a build.'}</div>`
+    }`;
+}
+INPUTS['mods-q'] = (el) => {
+  ui.mods.q = el.value;
+  render();
+};
+CHANGES['mods-filter'] = (el) => {
+  ui.mods[el.dataset.key] = el.type === 'checkbox' ? el.checked : el.value;
+  render();
+};
+FORMS['mods-add'] = (form, fd) => {
+  const { part, rank } = parseBuildLine(String(fd.get('name') ?? ''));
+  if (part?.kind !== 'mod') return toast(`No mod called “${fd.get('name')}”`);
+  state.mods[part.name] = Math.min(rank ?? 0, MODS.mods[part.name].max);
+  buildSave(`${part.name}: rank ${state.mods[part.name]}`);
+};
+ACTIONS['mod-got'] = (el) => {
+  state.mods[el.dataset.name] = 0;
+  buildSave(`${el.dataset.name}: rank 0`);
+};
+ACTIONS['mod-max'] = (el) => {
+  state.mods[el.dataset.name] = MODS.mods[el.dataset.name].max;
+  buildSave(`${el.dataset.name}: max rank`);
+};
+ACTIONS['mod-forget'] = (el) => {
+  checkpoint();
+  delete state.mods[el.dataset.name];
+  buildSave(`${el.dataset.name} removed from your mods`, true);
+};
+
 VIEWS.builds = () => {
   if (!MODS) return `${head('Builds')}<div class="empty">Could not load the mod data. Try reloading.</div>`;
+  if (ui.builds?.view === 'mods') return modsCollection();
   const n = buildNeeds();
   const findMods = [...n.mods].filter(([name]) => modRank(name) == null);
   const rankMods = [...n.mods].filter(([name, e]) => modRank(name) != null && modRank(name) < e.rank);
@@ -1367,6 +1567,7 @@ VIEWS.builds = () => {
   const builds = state.builds;
   return `
     ${head('Builds', 'Plan a build here or on Overframe and link it, then track what is left: mods to find and rank, arcane copies, Archon shards and Forma. One ranked mod serves every build, so Endo counts each mod once, at the highest rank any build wants.')}
+    ${buildsTabs('builds')}
     <div class="grid stats" style="margin-bottom:14px">
       ${stat('Endo to rank', fmtNum(n.endo), short(n.endo, state.wallet.endo ?? 0), wallet('endo', 'Endo'))}
       ${stat('Credits to rank', fmtNum(n.credits), short(n.credits, state.wallet.credits ?? 0), wallet('credits', 'Credits'))}
@@ -1409,7 +1610,7 @@ function buildSave(msg, undoable = false) {
 FORMS['build-new'] = (form, fd) => {
   const item = itemIndex().get(norm(fd.get('item')));
   if (!item) return toast(`“${fd.get('item')}” is not a frame or weapon in the game data`);
-  state.builds.unshift({ id: newId(), item, name: '', link: String(fd.get('link') ?? '').trim(), mods: [], arcanes: [], shards: [], forma: 0, potato: '', cond: [] });
+  state.builds.unshift({ id: newId(), item, name: '', link: String(fd.get('link') ?? '').trim(), pols: innatePols(MODS.items[item]), mods: [], arcanes: [], shards: [], forma: 0, potato: '', cond: [] });
   buildSave(`New build for ${item}`);
 };
 ACTIONS['build-remove'] = (el) => {
@@ -1433,8 +1634,11 @@ FORMS['build-add'] = (form, fd) => {
   const b = buildOf(form);
   const { part, rank } = parseBuildLine(String(fd.get('name') ?? ''));
   if (!part) return toast(`No mod or arcane called “${fd.get('name')}”`);
-  const err = addToBuild(b, part, rank);
+  const key = fd.get('key') || null;
+  const err = addToBuild(b, part, rank, key);
   if (err) return toast(err);
+  const m = b.mods.find((x) => x.name === part.name);
+  if (m) ui.buildSel = { id: b.id, key: keyOf(m) };
   buildSave(`Added ${part.name}`);
 };
 FORMS['build-paste'] = (form, fd) => {
@@ -1462,22 +1666,61 @@ CHANGES['build-mod-rank'] = (el) => {
   buildMod(el).rank = clampInt(el.value, 0, MODS.mods[el.dataset.name]?.max ?? 10);
   buildSave();
 };
-CHANGES['build-mod-pol'] = (el) => {
-  buildMod(el).pol = el.value;
+CHANGES['build-slot-pol'] = (el) => {
+  const b = buildOf(el);
+  const key = el.dataset.key;
+  if (key === 'top') b.pols.top = el.value;
+  else if (key === 'x') b.pols.x = el.value;
+  else b.pols.n[Number(key.slice(1))] = el.value;
   buildSave();
 };
-CHANGES['build-mod-slot'] = (el) => {
+CHANGES['build-mod-move'] = (el) => {
   const b = buildOf(el);
-  const m = buildMod(el);
-  const slots = SLOTS[buildCat(b)];
-  if (b.mods.filter((x) => x !== m && x.slot === el.value).length >= slots[el.value]) {
-    toast(`The ${SLOT_LABEL[el.value].toLowerCase()} slot${el.value === 'n' ? 's are' : ' is'} full`);
+  const err = moveMod(b, buildMod(el), el.value);
+  if (err) {
+    toast(err);
     return render();
   }
-  m.slot = el.value;
-  m.pol = el.value === 'exilus' ? MODS.items[b.item].x ?? '' : '';
+  ui.buildSel = { id: b.id, key: el.value };
   buildSave();
 };
+ACTIONS['build-select'] = (el) => {
+  const id = buildOf(el).id;
+  ui.buildSel = ui.buildSel?.id === id && ui.buildSel.key === el.dataset.key ? null : { id, key: el.dataset.key };
+  render();
+};
+// Dragging a mod onto another slot of the same build moves it there, or swaps the two.
+view.addEventListener('dragstart', (e) => {
+  const el = e.target.closest?.('.mod-card[draggable]');
+  if (!el) return;
+  e.dataTransfer.setData('text/plain', JSON.stringify({ id: buildOf(el)?.id, key: el.dataset.key }));
+  e.dataTransfer.effectAllowed = 'move';
+});
+view.addEventListener('dragover', (e) => {
+  const t = e.target.closest?.('[data-slot-drop]');
+  if (!t) return;
+  e.preventDefault();
+  t.classList.add('over');
+});
+view.addEventListener('dragleave', (e) => e.target.closest?.('[data-slot-drop]')?.classList.remove('over'));
+view.addEventListener('drop', (e) => {
+  const t = e.target.closest?.('[data-slot-drop]');
+  if (!t) return;
+  e.preventDefault();
+  let src = null;
+  try {
+    src = JSON.parse(e.dataTransfer.getData('text/plain'));
+  } catch {}
+  const b = buildOf(t);
+  if (!src || !b || b.id !== src.id) return render();
+  const err = moveMod(b, modAt(b, src.key), t.dataset.slotDrop);
+  if (err) {
+    toast(err);
+    return render();
+  }
+  ui.buildSel = { id: b.id, key: t.dataset.slotDrop };
+  buildSave();
+});
 ACTIONS['build-mod-remove'] = (el) => {
   checkpoint();
   const b = buildOf(el);
@@ -3042,6 +3285,7 @@ function fillDatalists() {
     el.innerHTML = opts(names);
   };
   list('dl-build-items', Object.keys(MODS.items));
+  list('dl-all-mods', Object.keys(MODS.mods));
   for (const cat of Object.keys(SLOTS)) {
     list(`dl-build-${cat}`, [
       ...Object.keys(MODS.mods).filter((n) => MOD_TYPES[cat].includes(MODS.mods[n].t)),
