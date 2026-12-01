@@ -32,6 +32,9 @@ jobs:
       - name: Build game data
         run: npm run build:data
 
+      - name: Build mod, arcane and item data
+        run: npm run build:mods
+
       # DE's export or the drop tables can be briefly unavailable, so keep the committed file if so.
       - name: Build farming data
         run: npm run build:farm

@@ -11,6 +11,7 @@ const REF_LABEL = { intact: 'Intact', exceptional: 'Exceptional', flawless: 'Fla
 const view = document.getElementById('view');
 let DATA = null; // items.json
 let FARM = null; // farm.json: recipes, planet resources, mission rewards (null if it could not load)
+let MODS = null; // mods.json: mods, arcanes, frames and weapons for the Builds tab (null if it could not load)
 let PRICES = {}; // prices.json -> prices
 let PRICES_AT = null;
 let state = null;
@@ -78,7 +79,19 @@ function ask(message) {
 
 // ---- State -----------------------------------------------------------------
 
-const emptyState = () => ({ v: 1, savedAt: 0, relics: {}, parts: {}, resources: {}, wishlist: [], mastered: {}, settings: { ducatRatio: 10 } });
+const emptyState = () => ({
+  v: 1,
+  savedAt: 0,
+  relics: {},
+  parts: {},
+  resources: {},
+  wishlist: [],
+  mastered: {},
+  mods: {}, // mod name -> rank of your copy (0 counts: you own it unranked)
+  builds: [],
+  wallet: {}, // { endo, credits }
+  settings: { ducatRatio: 10 },
+});
 
 // Accepts anything JSON shaped and returns a clean state, dropping unknown names and zero counts.
 function sanitize(raw) {
@@ -97,6 +110,13 @@ function sanitize(raw) {
   for (const [name, n] of Object.entries(raw.resources ?? {})) {
     if (Number(n) > 0 && (!FARM || FARM.resources.includes(name))) s.resources[name] = Math.floor(Number(n));
   }
+  // Mods you own, by rank. 0 is a real rank here, so only missing or invalid values are dropped.
+  for (const [name, r] of Object.entries(raw.mods ?? {})) {
+    if (r == null || r === '' || !(Number(r) >= 0) || (MODS && !MODS.mods[name])) continue;
+    s.mods[name] = Math.min(Math.floor(Number(r)), MODS?.mods[name]?.max ?? 99);
+  }
+  s.builds = (Array.isArray(raw.builds) ? raw.builds : []).map(cleanBuild).filter(Boolean);
+  for (const k of ['endo', 'credits']) if (Number(raw.wallet?.[k]) > 0) s.wallet[k] = Math.floor(Number(raw.wallet[k]));
   s.wishlist = [...new Set((Array.isArray(raw.wishlist) ? raw.wishlist : []).filter((n) => DATA.sets[n]))];
   for (const [id, v] of Object.entries(raw.mastered ?? {})) if (v) s.mastered[id] = true;
   const ratio = Number(raw.settings?.ducatRatio);
@@ -783,6 +803,557 @@ ACTIONS['wish-built'] = (el) => {
   if (DATA.parts[set]?.built) state.parts[set] = owned(set) + 1;
   save(`${set} built, its parts and resources used up`, true);
   render();
+};
+
+// ---- Builds --------------------------------------------------------------------
+// A build is the plan for one frame or weapon (made here, or on Overframe and linked) and what is
+// left to finish it: mods to find and rank, arcane copies, Archon shards, Forma and the Reactor or
+// Catalyst. One ranked mod serves every build, so the mods you own live in state.mods (name ->
+// rank) and Endo is counted once per mod, at the highest rank any build wants. Arcanes and shards
+// belong to one item each, so they are tracked per build. Each mod sits in a slot (aura, stance,
+// exilus or one of the eight normal ones) with that slot's polarity, which capacity needs.
+
+const POLARITIES = ['madurai', 'vazarin', 'naramon', 'zenurik', 'unairu', 'penjaga', 'umbra'];
+const polLabel = (p) => (p ? p[0].toUpperCase() + p.slice(1) : 'None');
+const SHARDS = ['Crimson', 'Azure', 'Amber', 'Violet', 'Emerald', 'Topaz'];
+const SLOTS = {
+  Warframe: { aura: 1, exilus: 1, n: 8, arcanes: 2, shards: 5, potato: 'Orokin Reactor' },
+  Primary: { exilus: 1, n: 8, arcanes: 1, shards: 0, potato: 'Orokin Catalyst' },
+  Secondary: { exilus: 1, n: 8, arcanes: 1, shards: 0, potato: 'Orokin Catalyst' },
+  Melee: { stance: 1, exilus: 1, n: 8, arcanes: 1, shards: 0, potato: 'Orokin Catalyst' },
+};
+const SLOT_LABEL = { aura: 'Aura', stance: 'Stance', exilus: 'Exilus', n: 'Normal' };
+const SLOT_ORDER = { aura: 0, stance: 0, exilus: 1, n: 2 };
+// Which mod and arcane types fit each kind of item (shotgun mods go on primaries).
+const MOD_TYPES = { Warframe: ['Warframe'], Primary: ['Primary', 'Shotgun'], Secondary: ['Secondary'], Melee: ['Melee', 'Stance'] };
+const ARCANE_TYPES = { Warframe: ['Warframe'], Primary: ['Primary', 'Shotgun', 'Bow'], Secondary: ['Secondary'], Melee: ['Melee'] };
+
+// Endo to take a mod from rank 0 to a rank: 10 × rarity factor × (2^rank − 1), so a Rare mod to
+// rank 10 is 30,690 and a Primed one 40,920. Credits are 48.3 per Endo.
+const ENDO_FACTOR = { C: 1, U: 2, R: 3, L: 4 };
+const CREDITS_PER_ENDO = 48.3;
+const endoTo = (mod, rank) => 10 * (ENDO_FACTOR[MODS?.mods[mod]?.r] ?? 0) * (2 ** Math.max(0, rank) - 1);
+// Fusing arcanes: rank n takes 1 + 2 + … + (n + 1) copies, 21 for rank 5 and 10 for rank 3.
+const arcaneCopies = (rank) => ((rank + 1) * (rank + 2)) / 2;
+const modRank = (mod) => state.mods[mod]; // undefined when you do not own it
+const buildCat = (b) => MODS?.items[b.item]?.c ?? 'Warframe';
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+const clampInt = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.floor(Number(v)) || 0));
+
+// Used by sanitize(): keeps only what a build can hold. Without mods.json names cannot be checked.
+function cleanBuild(b) {
+  if (!b || typeof b !== 'object') return null;
+  const item = String(b.item ?? '').trim();
+  if (!item || (MODS && !MODS.items[item])) return null;
+  const slots = SLOTS[MODS?.items[item]?.c ?? 'Warframe'];
+  const mods = [];
+  for (const m of Array.isArray(b.mods) ? b.mods : []) {
+    const info = MODS?.mods[m?.name];
+    if (!m?.name || (MODS && !info) || mods.some((x) => x.name === m.name)) continue;
+    const slot = SLOT_LABEL[m.slot] && (m.slot === 'n' || slots[m.slot]) ? m.slot : 'n';
+    if (mods.filter((x) => x.slot === slot).length >= (slots[slot] ?? 0)) continue;
+    mods.push({ name: m.name, rank: clampInt(m.rank, 0, info?.max ?? 10), slot, pol: POLARITIES.includes(m.pol) ? m.pol : '' });
+  }
+  const arcanes = [];
+  for (const a of Array.isArray(b.arcanes) ? b.arcanes : []) {
+    const info = MODS?.arcanes[a?.name];
+    if (!a?.name || (MODS && !info) || arcanes.some((x) => x.name === a.name) || arcanes.length >= slots.arcanes) continue;
+    arcanes.push({ name: a.name, rank: clampInt(a.rank, 0, info?.max ?? 5), have: clampInt(a.have, 0, 999) });
+  }
+  const shards = (Array.isArray(b.shards) ? b.shards : [])
+    .filter((x) => SHARDS.includes(x?.color))
+    .slice(0, slots.shards)
+    .map((x) => ({ color: x.color, tau: Boolean(x.tau), done: Boolean(x.done) }));
+  return {
+    id: String(b.id || newId()).slice(0, 20),
+    item,
+    name: String(b.name ?? '').trim().slice(0, 60),
+    link: /^https:\/\/\S+$/.test(String(b.link ?? '')) ? String(b.link).slice(0, 500) : '',
+    mods,
+    arcanes,
+    shards,
+    forma: clampInt(b.forma, 0, 99), // Forma already applied
+    potato: ['need', 'done'].includes(b.potato) ? b.potato : '',
+  };
+}
+
+// Forma the plan needs: every slot polarity the item does not come with. Innate normal polarities
+// can sit under any normal mod, so those are matched as a pool.
+function formaNeeded(b) {
+  const it = MODS.items[b.item];
+  const pool = [...it.p];
+  let n = 0;
+  for (const m of b.mods) {
+    if (!m.pol) continue;
+    if (m.slot === 'aura' || m.slot === 'stance') n += m.pol !== it.a ? 1 : 0;
+    else if (m.slot === 'exilus') n += m.pol !== it.x ? 1 : 0;
+    else {
+      const i = pool.indexOf(m.pol);
+      if (i >= 0) pool.splice(i, 1);
+      else n++;
+    }
+  }
+  return n;
+}
+
+const modDone = (m) => (modRank(m.name) ?? -1) >= m.rank;
+const arcaneDone = (a) => a.have >= arcaneCopies(a.rank);
+const modEndoLeft = (name, rank) => Math.max(0, endoTo(name, rank) - endoTo(name, modRank(name) ?? 0));
+
+// What is done out of what the build needs, counting each mod, arcane, shard, Forma and the
+// Reactor or Catalyst as one step (arcanes count their copies as a fraction).
+function buildProgress(b) {
+  const forma = formaNeeded(b);
+  const steps = [
+    ...b.mods.map((m) => (modDone(m) ? 1 : 0)),
+    ...b.arcanes.map((a) => Math.min(1, a.have / arcaneCopies(a.rank))),
+    ...b.shards.map((s) => (s.done ? 1 : 0)),
+    ...(b.potato ? [b.potato === 'done' ? 1 : 0] : []),
+  ];
+  return { done: sum(steps) + Math.min(b.forma, forma), total: steps.length + forma };
+}
+
+// Everything still to find across all builds.
+function buildNeeds() {
+  const mods = new Map(); // name -> { rank, builds }
+  const arcanes = new Map(); // name -> { short, builds }
+  const shards = new Map(); // "Tauforged Crimson" -> count
+  let forma = 0;
+  const potatoes = {};
+  for (const b of state.builds) {
+    const label = buildLabel(b);
+    for (const m of b.mods) {
+      const e = mods.get(m.name) ?? { rank: 0, builds: [] };
+      e.rank = Math.max(e.rank, m.rank);
+      e.builds.push(label);
+      mods.set(m.name, e);
+    }
+    for (const a of b.arcanes) {
+      const short = Math.max(0, arcaneCopies(a.rank) - a.have);
+      if (!short) continue;
+      const e = arcanes.get(a.name) ?? { short: 0, builds: [] };
+      e.short += short;
+      e.builds.push(label);
+      arcanes.set(a.name, e);
+    }
+    for (const s of b.shards.filter((x) => !x.done)) {
+      const k = `${s.tau ? 'Tauforged ' : ''}${s.color}`;
+      shards.set(k, (shards.get(k) ?? 0) + 1);
+    }
+    forma += Math.max(0, formaNeeded(b) - b.forma);
+    if (b.potato === 'need') {
+      const k = SLOTS[buildCat(b)].potato;
+      potatoes[k] = (potatoes[k] ?? 0) + 1;
+    }
+  }
+  const endo = sum([...mods].map(([name, e]) => modEndoLeft(name, e.rank)));
+  return { mods, arcanes, shards, forma, potatoes, endo, credits: Math.round(endo * CREDITS_PER_ENDO) };
+}
+
+const buildLabel = (b) => b.name || b.item;
+
+// Where to get a mod or arcane: its best drop sources, and the wiki page for everything else
+// (vendors, syndicates, quests).
+function whereFrom(info) {
+  const drops = (info?.d ?? []).slice(0, 2).map(([loc, chance]) => `${esc(loc)} ${fmtPct(chance)}`);
+  const wiki = info?.w ? ` <a href="${esc(info.w)}" target="_blank" rel="noopener">Wiki ↗</a>` : '';
+  return `${drops.length ? drops.join(' · ') : 'Not in the drop tables: a vendor, syndicate, quest or trade.'}${wiki}`;
+}
+
+const buildIndex = () =>
+  (buildIndex.map ??= new Map([
+    ...Object.keys(MODS.mods).map((n) => [norm(n), { kind: 'mod', name: n }]),
+    ...Object.keys(MODS.arcanes).map((n) => [norm(n), { kind: 'arcane', name: n }]),
+  ]));
+// A mod or arcane by name, case insensitive, or by a prefix only one name starts with.
+function resolveBuildPart(text) {
+  const k = norm(text);
+  if (!k) return null;
+  const hit = buildIndex().get(k);
+  if (hit) return hit;
+  const starts = [...buildIndex().entries()].filter(([key]) => key.startsWith(k));
+  return starts.length === 1 ? starts[0][1] : null;
+}
+const itemIndex = () => (itemIndex.map ??= new Map(Object.keys(MODS.items).map((n) => [norm(n), n])));
+
+// Adds a mod or arcane to a build at a target rank (max when not given). Returns an error text.
+function addToBuild(b, part, rank) {
+  const cat = buildCat(b);
+  const slots = SLOTS[cat];
+  if (part.kind === 'arcane') {
+    const info = MODS.arcanes[part.name];
+    if (b.arcanes.some((a) => a.name === part.name)) return `${part.name} is already in this build`;
+    if (!ARCANE_TYPES[cat].includes(info.t)) return `${part.name} is a ${info.t.toLowerCase()} arcane, it does not fit ${b.item}`;
+    if (b.arcanes.length >= slots.arcanes) return `${cat === 'Warframe' ? 'A frame' : 'A weapon'} takes ${slots.arcanes} arcane${slots.arcanes > 1 ? 's' : ''}`;
+    b.arcanes.push({ name: part.name, rank: Math.min(rank ?? info.max, info.max), have: 0 });
+    return null;
+  }
+  const info = MODS.mods[part.name];
+  if (b.mods.some((m) => m.name === part.name)) return `${part.name} is already in this build`;
+  if (!MOD_TYPES[cat].includes(info.t)) return `${part.name} is a ${info.t.toLowerCase()} mod, it does not fit ${b.item}`;
+  // Augments name their frame ("Nekros"), which the item name starts with ("Nekros Prime").
+  if (cat === 'Warframe' && info.c && !['WARFRAME', 'AURA'].includes(info.c) && !b.item.startsWith(info.c))
+    return `${part.name} is an augment for ${info.c}`;
+  const used = (slot) => b.mods.filter((m) => m.slot === slot).length;
+  const it = MODS.items[b.item];
+  let slot = null;
+  if (info.c === 'AURA') slot = slots.aura && !used('aura') ? 'aura' : null;
+  else if (info.t === 'Stance') slot = slots.stance && !used('stance') ? 'stance' : null;
+  else if (info.x && slots.exilus && !used('exilus')) slot = 'exilus';
+  else if (used('n') < slots.n) slot = 'n';
+  if (!slot) return `No free slot for ${part.name}`;
+  // The slot polarity starts as one the item already has, when it fits the mod.
+  let pol = '';
+  if (slot === 'aura' || slot === 'stance') pol = it.a ?? '';
+  else if (slot === 'exilus') pol = it.x ?? '';
+  else {
+    const taken = b.mods.filter((m) => m.slot === 'n' && m.pol === info.p).length;
+    if (it.p.filter((p) => p === info.p).length > taken) pol = info.p;
+  }
+  b.mods.push({ name: part.name, rank: Math.min(rank ?? info.max, info.max), slot, pol });
+  return null;
+}
+
+// One line of a pasted list: "Primed Continuity", "Serration R10", "- Arcane Energize (Rank 5)".
+function parseBuildLine(line) {
+  let text = line.trim();
+  let rank = null;
+  const r = text.match(/\b(?:r|rank)\s*(\d{1,2})\b/i);
+  if (r) {
+    rank = Number(r[1]);
+    text = text.replace(r[0], ' ');
+  }
+  text = text
+    .replace(/^[\s•*·\-–—\d.)]+(?=[a-z])/i, '')
+    .replace(/\(\s*\)|\[\s*\]/g, ' ')
+    .replace(/\bx\s*\d+\b|\b\d+\s*x\b/gi, ' ');
+  return { part: resolveBuildPart(text), rank };
+}
+
+const polSelect = (b, m) =>
+  `<select data-change="build-mod-pol" data-name="${esc(m.name)}" aria-label="Slot polarity for ${esc(m.name)}" title="The polarity of the slot this mod sits in">
+    ${['', ...POLARITIES].map((p) => `<option value="${p}"${p === m.pol ? ' selected' : ''}>${polLabel(p)}${p && p === MODS.mods[m.name]?.p ? ' ✓' : ''}</option>`).join('')}
+  </select>`;
+
+function slotCell(b, m) {
+  const info = MODS.mods[m.name];
+  const slots = SLOTS[buildCat(b)];
+  if (m.slot === 'aura' || m.slot === 'stance' || !info.x || !slots.exilus) return SLOT_LABEL[m.slot];
+  return `<select data-change="build-mod-slot" data-name="${esc(m.name)}" aria-label="Slot for ${esc(m.name)}">
+    ${['n', 'exilus'].map((s) => `<option value="${s}"${s === m.slot ? ' selected' : ''}>${SLOT_LABEL[s]}</option>`).join('')}
+  </select>`;
+}
+
+function buildModRow(b, m) {
+  const info = MODS.mods[m.name];
+  const have = modRank(m.name);
+  const left = modEndoLeft(m.name, m.rank);
+  const status =
+    have == null ? '<span class="badge vault">Find</span>'
+    : have < m.rank ? `<span class="badge gold">Rank up</span>`
+    : '<span class="badge farm">Done</span>';
+  return `<tr>
+    <td>${esc(m.name)}<div class="small muted">${esc(info.t)} · ${polLabel(info.p)} · max R${info.max}</div>${have == null ? `<div class="small muted">${whereFrom(info)}</div>` : ''}</td>
+    <td class="small">${slotCell(b, m)}</td>
+    <td>${polSelect(b, m)}</td>
+    <td><input type="number" min="0" max="${info.max}" step="1" value="${have ?? ''}" placeholder="–" data-change="mod-have" data-name="${esc(m.name)}"
+      data-focus="mod-have:${esc(b.id)}:${esc(m.name)}" aria-label="Rank of your ${esc(m.name)}, empty if you do not have it" title="Rank of your copy. Empty if you do not have it. Shared by every build."></td>
+    <td><input type="number" min="0" max="${info.max}" step="1" value="${m.rank}" data-change="build-mod-rank" data-name="${esc(m.name)}"
+      data-focus="build-mod-rank:${esc(b.id)}:${esc(m.name)}" aria-label="Target rank for ${esc(m.name)}"></td>
+    <td class="num">${left ? fmtNum(left) : '–'}</td>
+    <td>${status}</td>
+    <td><button class="small ghost danger" data-action="build-mod-remove" data-name="${esc(m.name)}" title="Remove from this build">✕</button></td>
+  </tr>`;
+}
+
+function buildArcaneRow(b, a) {
+  const info = MODS.arcanes[a.name];
+  const need = arcaneCopies(a.rank);
+  return `<tr>
+    <td>${esc(a.name)}<div class="small muted">${esc(info.t)} arcane · max R${info.max}</div>${a.have < need ? `<div class="small muted">${whereFrom(info)}</div>` : ''}</td>
+    <td><input type="number" min="0" step="1" value="${a.have}" data-change="build-arc-have" data-name="${esc(a.name)}" data-focus="build-arc-have:${esc(b.id)}:${esc(a.name)}" aria-label="Copies of ${esc(a.name)} you have"></td>
+    <td><input type="number" min="0" max="${info.max}" step="1" value="${a.rank}" data-change="build-arc-rank" data-name="${esc(a.name)}" data-focus="build-arc-rank:${esc(b.id)}:${esc(a.name)}" aria-label="Target rank for ${esc(a.name)}"></td>
+    <td class="num">${fmtNum(Math.min(a.have, need))} / ${fmtNum(need)}</td>
+    <td>${a.have >= need ? '<span class="badge farm">Done</span>' : `<span class="badge vault">${fmtNum(need - a.have)} more</span>`}</td>
+    <td><button class="small ghost danger" data-action="build-arc-remove" data-name="${esc(a.name)}" title="Remove from this build">✕</button></td>
+  </tr>`;
+}
+
+function buildCard(b) {
+  const it = MODS.items[b.item];
+  const cat = it.c;
+  const slots = SLOTS[cat];
+  const prog = buildProgress(b);
+  const forma = formaNeeded(b);
+  const endo = sum(b.mods.map((m) => modEndoLeft(m.name, m.rank)));
+  const mods = [...b.mods].sort((x, y) => SLOT_ORDER[x.slot] - SLOT_ORDER[y.slot]);
+  const innate = [it.a && `${cat === 'Melee' ? 'stance' : 'aura'} ${polLabel(it.a)}`, it.x && `exilus ${polLabel(it.x)}`, it.p.length && it.p.map(polLabel).join(', ')]
+    .filter(Boolean)
+    .join(' · ');
+  return `
+    <article class="card build" data-build="${esc(b.id)}">
+      <header>
+        <div class="grow">
+          <h3>${esc(buildLabel(b))}</h3>
+          <div class="row small muted">${b.name ? `${esc(b.item)} · ` : ''}${esc(it.t)} · comes with ${innate ? esc(innate) : 'no polarities'}</div>
+        </div>
+        <button class="small ghost danger" data-action="build-remove" title="Delete this build">✕</button>
+      </header>
+      <div class="row" style="margin-top:10px">
+        <input class="grow" value="${esc(b.name)}" placeholder="Build name (optional), e.g. Invisible Loki" data-change="build-name" data-focus="build-name:${esc(b.id)}" aria-label="Build name">
+        <input class="grow" type="url" value="${esc(b.link)}" placeholder="Planner link, e.g. Overframe (optional)" data-change="build-link" data-focus="build-link:${esc(b.id)}" aria-label="Planner link">
+        ${b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">Open plan ↗</a>` : ''}
+      </div>
+      <div style="margin-top:10px">${bar(prog.done, prog.total)}</div>
+      <div class="small muted" style="margin-top:4px">${prog.total ? `${fmtNum(prog.done, 1)} of ${prog.total} steps done` : 'Add mods and arcanes below'}${endo ? ` · ${fmtNum(endo)} Endo to rank` : ''}</div>
+
+      <h4>Mods</h4>
+      ${
+        mods.length
+          ? `<div class="table-wrap"><table>
+              <thead><tr><th>Mod</th><th>Slot</th><th title="Polarity of the slot. ✓ marks the mod's own polarity">Polarity</th><th title="Rank of your copy, empty if you do not have it">You have</th><th>Target</th><th class="num">Endo left</th><th></th><th></th></tr></thead>
+              <tbody>${mods.map((m) => buildModRow(b, m)).join('')}</tbody>
+            </table></div>`
+          : ''
+      }
+      <form class="toolbar" data-form="build-add" style="margin-top:8px">
+        <input class="grow" name="name" list="dl-build-${cat}" placeholder="Add a mod or arcane, e.g. ${cat === 'Warframe' ? 'Primed Continuity' : cat === 'Melee' ? 'Primed Reach' : 'Serration'}" autocomplete="off" data-focus="build-add:${esc(b.id)}" required>
+        <button class="primary small">Add</button>
+      </form>
+      <details>
+        <summary class="small muted">Paste a list</summary>
+        <form data-form="build-paste" style="margin-top:6px">
+          <textarea name="text" rows="5" placeholder="One mod or arcane per line, e.g.&#10;Primed Continuity&#10;Serration R8&#10;Arcane Energize"></textarea>
+          <button class="small" style="margin-top:6px">Add these</button>
+        </form>
+      </details>
+
+      ${
+        b.arcanes.length
+          ? `<h4>Arcanes</h4><div class="table-wrap"><table>
+              <thead><tr><th>Arcane</th><th>Copies you have</th><th>Target rank</th><th class="num">Copies</th><th></th><th></th></tr></thead>
+              <tbody>${b.arcanes.map((a) => buildArcaneRow(b, a)).join('')}</tbody>
+            </table></div>`
+          : ''
+      }
+
+      ${
+        slots.shards
+          ? `<h4>Archon shards</h4>
+             <div class="shards">
+               ${b.shards
+                 .map(
+                   (s, i) => `<span class="shard${s.done ? ' done' : ''}">
+                     <i class="sw-${s.color.toLowerCase()}"></i>
+                     <label class="row"><input type="checkbox" ${s.done ? 'checked' : ''} data-change="build-shard-done" data-i="${i}" aria-label="Installed">${s.tau ? 'Tauforged ' : ''}${esc(s.color)}</label>
+                     <button class="small ghost danger" data-action="build-shard-remove" data-i="${i}" title="Remove">✕</button>
+                   </span>`,
+                 )
+                 .join('')}
+               ${
+                 b.shards.length < slots.shards
+                   ? `<form class="row" data-form="build-shard">
+                        <select name="color" aria-label="Shard color">${SHARDS.map((c) => `<option>${c}</option>`).join('')}</select>
+                        <label class="row small"><input type="checkbox" name="tau"> Tauforged</label>
+                        <button class="small">Add shard</button>
+                      </form>`
+                   : ''
+               }
+             </div>
+             ${b.shards.length ? '<div class="small muted" style="margin-top:4px">Tick a shard once it is installed.</div>' : ''}`
+          : ''
+      }
+
+      <h4>Forma and ${esc(slots.potato)}</h4>
+      <div class="row">
+        <label class="row small">Forma applied <input type="number" min="0" step="1" value="${b.forma}" data-change="build-forma" data-focus="build-forma:${esc(b.id)}" style="width:64px"></label>
+        <span class="small muted">${forma ? `of ${forma} the plan needs` : 'The plan needs no Forma yet'}${forma ? ` · ${b.forma >= forma ? '<span class="ok">done</span>' : `${forma - b.forma} to go`}` : ''}</span>
+        <span class="spacer"></span>
+        <label class="row small">${esc(slots.potato)}
+          <select data-change="build-potato">
+            ${[['', 'Not needed'], ['need', 'Needed'], ['done', 'Installed']].map(([v, l]) => `<option value="${v}"${b.potato === v ? ' selected' : ''}>${l}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+    </article>`;
+}
+
+VIEWS.builds = () => {
+  if (!MODS) return `${head('Builds')}<div class="empty">Could not load the mod data. Try reloading.</div>`;
+  const n = buildNeeds();
+  const findMods = [...n.mods].filter(([name]) => modRank(name) == null);
+  const rankMods = [...n.mods].filter(([name, e]) => modRank(name) != null && modRank(name) < e.rank);
+  const arcaneShort = sum([...n.arcanes.values()].map((e) => e.short));
+  const short = (need, have) =>
+    need > have ? `<span class="miss">${fmtNum(need - have)} short</span>` : need ? '<span class="ok">Enough</span>' : '';
+  const wallet = (k, label) =>
+    `<label class="row small" style="margin-top:6px">You have <input type="number" min="0" step="1" value="${state.wallet[k] ?? 0}" data-change="wallet" data-k="${k}" data-focus="wallet:${k}" aria-label="${label} you have" style="width:120px"></label>`;
+  const hunt = [
+    ...findMods.map(([name, e]) => ({ name, kind: 'Mod', need: '1', builds: e.builds, where: whereFrom(MODS.mods[name]) })),
+    ...[...n.arcanes].map(([name, e]) => ({ name, kind: 'Arcane', need: `${fmtNum(e.short)} copies`, builds: e.builds, where: whereFrom(MODS.arcanes[name]) })),
+    ...[...n.shards].map(([name, count]) => ({ name: `${name} Archon Shard`, kind: 'Shard', need: fmtNum(count), builds: [], where: '' })),
+    ...(n.forma ? [{ name: 'Forma', kind: 'Item', need: fmtNum(n.forma), builds: [], where: '' }] : []),
+    ...Object.entries(n.potatoes).map(([name, count]) => ({ name, kind: 'Item', need: fmtNum(count), builds: [], where: '' })),
+  ];
+  const builds = state.builds;
+  return `
+    ${head('Builds', 'Plan a build here or on Overframe and link it, then track what is left: mods to find and rank, arcane copies, Archon shards and Forma. One ranked mod serves every build, so Endo counts each mod once, at the highest rank any build wants.')}
+    <div class="grid stats" style="margin-bottom:14px">
+      ${stat('Endo to rank', fmtNum(n.endo), short(n.endo, state.wallet.endo ?? 0), wallet('endo', 'Endo'))}
+      ${stat('Credits to rank', fmtNum(n.credits), short(n.credits, state.wallet.credits ?? 0), wallet('credits', 'Credits'))}
+      ${stat('Mods to find', fmtNum(findMods.length), rankMods.length ? `${rankMods.length} more to rank up` : '')}
+      ${stat('Arcane copies to find', fmtNum(arcaneShort))}
+    </div>
+    ${
+      hunt.length
+        ? `<div class="panel hunt" style="margin-bottom:14px">
+             <h3 style="margin-top:0">Still to find</h3>
+             <div class="table-wrap"><table>
+               <thead><tr><th>Item</th><th>Kind</th><th class="num">Need</th><th>For</th><th>Where</th></tr></thead>
+               <tbody>${hunt
+                 .map(
+                   (h) => `<tr><td>${esc(h.name)}</td><td class="small muted">${h.kind}</td><td class="num">${h.need}</td>
+                     <td class="small">${esc(h.builds.join(', '))}</td><td class="small muted">${h.where}</td></tr>`,
+                 )
+                 .join('')}</tbody>
+             </table></div>
+           </div>`
+        : ''
+    }
+    <form class="toolbar" data-form="build-new">
+      <input class="grow" name="item" list="dl-build-items" placeholder="New build for a frame or weapon, e.g. Loki Prime" autocomplete="off" data-focus="build-new" required>
+      <input class="grow" name="link" type="url" placeholder="Planner link (optional)" autocomplete="off">
+      <button class="primary">New build</button>
+    </form>
+    ${builds.length ? builds.map(buildCard).join('') : '<div class="empty">No builds yet. Start one above for a frame or weapon.</div>'}`;
+};
+
+// Handlers find their build through the card around the control.
+const buildOf = (el) => state.builds.find((b) => b.id === el.closest('[data-build]')?.dataset.build);
+const buildMod = (el) => buildOf(el)?.mods.find((m) => m.name === el.dataset.name);
+const buildArcane = (el) => buildOf(el)?.arcanes.find((a) => a.name === el.dataset.name);
+function buildSave(msg, undoable = false) {
+  save(msg, undoable);
+  render();
+}
+
+FORMS['build-new'] = (form, fd) => {
+  const item = itemIndex().get(norm(fd.get('item')));
+  if (!item) return toast(`“${fd.get('item')}” is not a frame or weapon in the game data`);
+  state.builds.unshift({ id: newId(), item, name: '', link: String(fd.get('link') ?? '').trim(), mods: [], arcanes: [], shards: [], forma: 0, potato: '' });
+  buildSave(`New build for ${item}`);
+};
+ACTIONS['build-remove'] = (el) => {
+  const b = buildOf(el);
+  if (!b || !ask(`Delete the build ${buildLabel(b)}? Your mods stay in your collection.`)) return;
+  checkpoint();
+  state.builds = state.builds.filter((x) => x !== b);
+  buildSave(`Deleted ${buildLabel(b)}`, true);
+};
+CHANGES['build-name'] = (el) => {
+  buildOf(el).name = el.value;
+  buildSave();
+};
+CHANGES['build-link'] = (el) => {
+  const link = el.value.trim();
+  if (link && !/^https:\/\/\S+$/.test(link)) return toast('The link must start with https://');
+  buildOf(el).link = link;
+  buildSave(link ? 'Link saved' : '');
+};
+FORMS['build-add'] = (form, fd) => {
+  const b = buildOf(form);
+  const { part, rank } = parseBuildLine(String(fd.get('name') ?? ''));
+  if (!part) return toast(`No mod or arcane called “${fd.get('name')}”`);
+  const err = addToBuild(b, part, rank);
+  if (err) return toast(err);
+  buildSave(`Added ${part.name}`);
+};
+FORMS['build-paste'] = (form, fd) => {
+  const b = buildOf(form);
+  const added = [];
+  const failed = [];
+  for (const line of String(fd.get('text') ?? '').split('\n').filter((l) => l.trim())) {
+    const { part, rank } = parseBuildLine(line);
+    const err = part ? addToBuild(b, part, rank) : 'unknown';
+    if (err) failed.push(line.trim());
+    else added.push(part.name);
+  }
+  save();
+  render();
+  toast(`Added ${added.length}${failed.length ? `. Not added: ${failed.slice(0, 4).join(', ')}${failed.length > 4 ? '…' : ''}` : ''}`);
+};
+CHANGES['mod-have'] = (el) => {
+  checkpoint();
+  const name = el.dataset.name;
+  if (el.value === '') delete state.mods[name];
+  else state.mods[name] = clampInt(el.value, 0, MODS.mods[name]?.max ?? 10);
+  buildSave(state.mods[name] == null ? `${name}: not owned` : `${name}: rank ${state.mods[name]}`, true);
+};
+CHANGES['build-mod-rank'] = (el) => {
+  buildMod(el).rank = clampInt(el.value, 0, MODS.mods[el.dataset.name]?.max ?? 10);
+  buildSave();
+};
+CHANGES['build-mod-pol'] = (el) => {
+  buildMod(el).pol = el.value;
+  buildSave();
+};
+CHANGES['build-mod-slot'] = (el) => {
+  const b = buildOf(el);
+  const m = buildMod(el);
+  const slots = SLOTS[buildCat(b)];
+  if (b.mods.filter((x) => x !== m && x.slot === el.value).length >= slots[el.value]) {
+    toast(`The ${SLOT_LABEL[el.value].toLowerCase()} slot${el.value === 'n' ? 's are' : ' is'} full`);
+    return render();
+  }
+  m.slot = el.value;
+  m.pol = el.value === 'exilus' ? MODS.items[b.item].x ?? '' : '';
+  buildSave();
+};
+ACTIONS['build-mod-remove'] = (el) => {
+  checkpoint();
+  const b = buildOf(el);
+  b.mods = b.mods.filter((m) => m.name !== el.dataset.name);
+  buildSave(`Removed ${el.dataset.name}`, true);
+};
+CHANGES['build-arc-have'] = (el) => {
+  buildArcane(el).have = clampInt(el.value, 0, 999);
+  buildSave();
+};
+CHANGES['build-arc-rank'] = (el) => {
+  buildArcane(el).rank = clampInt(el.value, 0, MODS.arcanes[el.dataset.name]?.max ?? 5);
+  buildSave();
+};
+ACTIONS['build-arc-remove'] = (el) => {
+  checkpoint();
+  const b = buildOf(el);
+  b.arcanes = b.arcanes.filter((a) => a.name !== el.dataset.name);
+  buildSave(`Removed ${el.dataset.name}`, true);
+};
+FORMS['build-shard'] = (form, fd) => {
+  buildOf(form).shards.push({ color: String(fd.get('color')), tau: fd.get('tau') === 'on', done: false });
+  buildSave();
+};
+CHANGES['build-shard-done'] = (el) => {
+  buildOf(el).shards[Number(el.dataset.i)].done = el.checked;
+  buildSave();
+};
+ACTIONS['build-shard-remove'] = (el) => {
+  checkpoint();
+  buildOf(el).shards.splice(Number(el.dataset.i), 1);
+  buildSave('Shard removed', true);
+};
+CHANGES['build-forma'] = (el) => {
+  buildOf(el).forma = clampInt(el.value, 0, 99);
+  buildSave();
+};
+CHANGES['build-potato'] = (el) => {
+  buildOf(el).potato = el.value;
+  buildSave();
+};
+CHANGES['wallet'] = (el) => {
+  state.wallet[el.dataset.k] = clampInt(el.value, 0, 1e12);
+  buildSave();
 };
 
 // ---- Resources -----------------------------------------------------------------
@@ -2291,6 +2862,19 @@ function fillDatalists() {
   document.getElementById('dl-sets').innerHTML = opts(Object.keys(DATA.sets).sort());
   document.getElementById('dl-mastery').innerHTML = opts([...new Set(masteryItems().map((m) => m.name))].sort());
   document.getElementById('dl-inventory').innerHTML = opts([...Object.keys(DATA.relics), ...Object.keys(DATA.parts).sort()]);
+  if (!MODS) return;
+  // Builds: frames and weapons, and for each kind of item the mods and arcanes that fit it.
+  const list = (id, names) => {
+    const el = document.getElementById(id) ?? document.body.appendChild(Object.assign(document.createElement('datalist'), { id }));
+    el.innerHTML = opts(names);
+  };
+  list('dl-build-items', Object.keys(MODS.items));
+  for (const cat of Object.keys(SLOTS)) {
+    list(`dl-build-${cat}`, [
+      ...Object.keys(MODS.mods).filter((n) => MOD_TYPES[cat].includes(MODS.mods[n].t)),
+      ...Object.keys(MODS.arcanes).filter((n) => ARCANE_TYPES[cat].includes(MODS.arcanes[n].t)),
+    ]);
+  }
 }
 
 function fillSources() {
@@ -2301,16 +2885,18 @@ function fillSources() {
 
 async function init() {
   try {
-    const [items, prices, farm] = await Promise.all([
+    const [items, prices, farm, mods] = await Promise.all([
       fetch('data/items.json').then((r) => {
         if (!r.ok) throw new Error(`items.json HTTP ${r.status}`);
         return r.json();
       }),
       fetch('data/prices.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch('data/farm.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('data/mods.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
     DATA = items;
     FARM = farm;
+    MODS = mods;
     PRICES = prices?.prices ?? {};
     PRICES_AT = prices?.generatedAt ?? null;
   } catch (err) {

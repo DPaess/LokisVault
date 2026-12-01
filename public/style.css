@@ -212,3 +212,24 @@ th.sortable:hover { color: var(--text); }
 th.sorted { color: var(--gold); }
 button.badge { cursor: pointer; border: none; font: inherit; }
 .row-actions { white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+
+/* Builds */
+.build { margin-bottom: 14px; }
+.build h4 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.build table input[type='number'] { width: 64px; }
+.build details summary { cursor: pointer; margin-top: 6px; }
+.build textarea { width: 100%; }
+/* On a phone the tables scroll sideways instead of crushing the names. */
+.build table, .hunt table { min-width: 640px; }
+.build td:first-child, .hunt td:last-child { min-width: 200px; }
+.build .grow { flex: 1 1 200px; min-width: 0; }
+.shards { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.shard { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; }
+.shard.done { opacity: 0.6; }
+.shard i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.sw-crimson { background: #d0473f; }
+.sw-azure { background: #3f8fd0; }
+.sw-amber { background: #d9a03a; }
+.sw-violet { background: #9a5fd0; }
+.sw-emerald { background: #3fae6a; }
+.sw-topaz { background: #d07a2f; }

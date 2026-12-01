@@ -13,6 +13,7 @@ I play Warframe through GeForce Now. The game runs in the cloud, so tools like A
 * **Relics**: your relics by refinement (intact, exceptional, flawless, radiant), their rewards with drop chance, price and ducats, parts you still need highlighted, and the expected value of one opening. Relics are tagged as dropping now or vaulted, and can be filtered by type (Lith, Meso, Neo, Axi, Requiem).
 * **Prime parts**: the parts you own, how many your wishlist needs, and which sets you can build right now.
 * **Wishlist**: prime sets you want. Each missing part shows which of your relics drop it, which relics you can farm today, or a warframe.market link when every source is vaulted. Mark a set as built to use up its parts and resources. Search, filter (category, ready or missing parts, vaulted, missing parts in my relics) and sort (closest to done, fewest missing, set price).
+* **Builds**: plan a build for a frame or weapon (here, or on Overframe with the link kept on the build) and track what is left to finish it. Mods sit in slots (aura, stance, exilus, normal) with the slot's polarity, and the Forma the plan needs is worked out from the polarities the item comes with. Your mod collection is shared by every build, so Endo and credits are counted once per mod, at the highest rank any build wants. Arcane copies (21 for rank 5), Archon shards and the Reactor or Catalyst are tracked per build. A "Still to find" list shows where each missing mod and arcane drops. Paste a list of mod names to fill a build quickly.
 * **Resources**: the resources you own against what your wishlist costs, part recipes included, and how much you are short of each.
 * **Missions**: star chart nodes ranked by the resources you are short of, the relics that drop missing wishlist parts, or both. Missions are counted on Steel Path (+100% resource drops) plus any Dark Sector bonus, since you can play every star chart node on Steel Path. The Void Fissures open right now are ranked in the same table, next to the normal version of each node, adding the best relic of yours to crack there. A filter shows only fissures (or only Steel Path ones, or Void Storms) and a button refreshes the rotation.
 * **Mastery**: every masterable item with mastered or not, remaining mastery points, filters and bulk marking for a quick first fill.
@@ -57,7 +58,7 @@ Yes. The site never touches the game: no memory reading, no screen capture, no a
 
 ## Data sources
 
-* [WFCD/warframe-items](https://github.com/WFCD/warframe-items) (`@wfcd/items`): masterable items, prime sets, components and ducats.
+* [WFCD/warframe-items](https://github.com/WFCD/warframe-items) (`@wfcd/items`): masterable items, prime sets, components and ducats, and for Builds the mods, arcanes, slot polarities, base stats and drop sources.
 * [DE's Public Export](https://content.warframe.com/PublicExport/index_en.txt.lzma): the recipes behind what each prime set costs.
 * [The Warframe Wiki](https://wiki.warframe.com/): resources per planet and Dark Sector bonuses, kept by hand in `scripts/build-farm.mjs`.
 * The public world state for live Void Fissures: DE's own feed when browsers are allowed to read it, otherwise [WFCD's API](https://api.warframestat.us/) with node names from [WFCD/warframe-worldstate-data](https://github.com/WFCD/warframe-worldstate-data).
@@ -75,6 +76,7 @@ Requires Node 18 or newer.
 npm ci
 npm run build:data     # writes public/data/items.json
 npm run build:farm     # writes public/data/farm.json, needs python3
+npm run build:mods     # writes public/data/mods.json
 npm run fetch:prices   # writes public/data/prices.json, takes about 10 minutes
 npm run serve          # http://localhost:8080
 ```
@@ -88,6 +90,7 @@ The GitHub Action in `.github/workflows/update-and-deploy.yml` rebuilds the data
 * The Missions ranking is per reward, not per hour, because nothing publishes how long missions take. Drop rates per planet are not published either, so planet drops only count how many resources you need drop there.
 * Amps, some MOA and Hound parts, Plexus, intrinsics and the star chart are not counted for mastery.
 * Relics only available through Prime Resurgence (Varzia) are not in mission drop tables, so they show as vaulted.
+* Builds cover Warframes, primaries, secondaries and melee. Companions, archwings and necramechs are not there yet, and Rivens are left out because each one is unique.
 * Prices refresh once a day, so they lag the live market a little.
 
 ## License
