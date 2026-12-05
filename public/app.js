@@ -1330,8 +1330,8 @@ function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls 
   </div>`;
 }
 
-// Hover zoom, like Overframe's: resting the mouse on a mod card shows it large and full (with its
-// text even when cards are compact) next to it, with rarity, polarity, your copy and the market
+// Hover zoom, like the game's mod screen: resting the mouse on a mod card shows it large and full
+// (with its text even when cards are compact) over it, with rarity, polarity, your copy and the market
 // price under it. Mouse only: touch screens have no hover, and it hides while dragging.
 const zoomEl = document.createElement('div');
 zoomEl.id = 'mod-zoom';
@@ -1361,8 +1361,8 @@ function showZoom(card) {
   const r = card.getBoundingClientRect();
   const w = zoomEl.offsetWidth;
   const h = zoomEl.offsetHeight;
-  const gap = 14;
-  const left = r.right + gap + w <= innerWidth ? r.right + gap : Math.max(8, r.left - gap - w);
+  // Centered over the card, as the game expands a mod in place, kept inside the window.
+  const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
   const top = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), innerHeight - h - 8);
   zoomEl.style.left = `${left}px`;
   zoomEl.style.top = `${top}px`;
