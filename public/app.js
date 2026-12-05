@@ -3404,7 +3404,6 @@ function render() {
     a.classList.toggle('active', on);
     if (on) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
-  view.classList.toggle('wide', tab === 'builds');
   view.innerHTML = VIEWS[tab]();
 
   if (key) {

@@ -239,11 +239,10 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 
 /* Builds: laid out like the game's upgrade screen. Cards are full (tall, with the mod's text) or
    compact (short), set on the container. --cw is a card's width, --ar its frame's shape. */
-main.wide { max-width: 1760px; }
 .cards-compact { --cw: 225px; --ar: 225 / 110; }
-.cards-full { --cw: 200px; --ar: 200 / 300; }
+.cards-full { --cw: 200px; --ar: 200 / 290; }
 .modgrid { display: grid; gap: 10px; }
-.slot-top, .slot-grid { display: grid; grid-template-columns: repeat(4, minmax(0, var(--cw))); justify-content: center; gap: 14px 12px; }
+.slot-top, .slot-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 12px; }
 .slot-top { margin-bottom: 18px; }
 .slot { cursor: pointer; }
 .slot.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; aspect-ratio: var(--ar); margin-bottom: 10px; border: 1px dashed var(--line); background: rgba(255, 255, 255, 0.02); color: var(--muted); font: inherit; padding: 6px; clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px); }
@@ -349,12 +348,14 @@ main.wide { max-width: 1760px; }
 /* Full: art on top, then the name, the mod's text at its rank and its type, like the game's expanded card */
 .cards-full .mod-art { position: relative; flex: 0 0 50%; }
 .cards-full .mod-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, #141821 100%); }
-.cards-full .mc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5px; padding: 4px 12px 12px; border-top: 1px solid var(--mid); }
+.cards-full .mc-body { flex: 1; min-height: 92px; display: flex; flex-direction: column; gap: 5px; padding: 4px 12px 12px; border-top: 1px solid var(--mid); }
 .cards-full .mod-name { font-size: 15px; margin-top: 2px; }
 .mc-text { font-size: 12px; line-height: 1.3; color: #d6dbe4; }
-.cards-full .mc-frame { aspect-ratio: auto; min-height: calc(var(--cw) * 1.38); display: flex; }
+.cards-full .mc-frame { aspect-ratio: auto; display: flex; }
 .cards-full .mc-in { height: auto; flex: 1; }
-.cards-full .mod-art { flex: 0 0 auto; height: calc(var(--cw) * 0.75); }
+.cards-full .mod-card { display: flex; flex-direction: column; }
+.cards-full .mod-card > .mc-frame { flex: 1; }
+.cards-full .mod-art { flex: 0 0 auto; aspect-ratio: 4 / 3; }
 .mc-type { margin-top: auto; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .cards-full .mod-flag { left: 9px; top: 7px; }
 
