@@ -1066,20 +1066,24 @@ function statsPanel(b) {
   const { pct, order } = buildBonuses(b);
   const uncounted = b.mods.filter((m) => !(MODS.mods[m.name].e ?? []).length).map((m) => m.name);
   const conditional = b.mods.filter((m) => (MODS.mods[m.name].e ?? []).some((e) => e[2]));
+  // One line per stat like the game's list: the build's value, coloured when the mods change it,
+  // with the base value in the tooltip.
   const row = (label, from, to, fmt, title = '') =>
-    `<tr${title ? ` title="${esc(title)}"` : ''}><td>${label}</td><td class="num muted">${fmt(from)}</td><td class="num"><b class="${to > from + 1e-9 ? 'ok' : to < from - 1e-9 ? 'miss' : ''}">${fmt(to)}</b></td></tr>`;
+    `<div class="st-row" title="${esc(`Base ${fmt(from)}${title ? `. ${title}` : ''}`)}"><span>${label}</span><b class="${to > from + 1e-9 ? 'ok' : to < from - 1e-9 ? 'miss' : ''}">${fmt(to)}</b></div>`;
+  const group = (label) => `<div class="st-group">${label}</div>`;
   const pctFmt = (v) => `${fmtNum(v, 1)}%`;
   let rows;
   if (it.c === 'Warframe') {
     const ab = (k) => 100 + (pct[k] ?? 0);
     rows = [
-      row('Ability Strength', 100, ab('str'), pctFmt),
-      row('Ability Duration', 100, ab('dur'), pctFmt, 'The game stops it at 12.5%'),
-      row('Ability Efficiency', 100, Math.min(175, ab('eff')), pctFmt, 'The game caps it at 175%'),
-      row('Ability Range', 100, ab('rng'), pctFmt, 'The game stops it at 34%'),
       ...[['hp', 'Health'], ['sh', 'Shield'], ['ar', 'Armor'], ['en', 'Energy']].map(([k, l]) =>
-        row(l, it.s[k], it.s[k] * bonus(pct, k), (v) => fmtNum(v), 'Base value from the game data, before Archon shards and arcanes')),
-      row('Sprint speed', it.s.spd, it.s.spd * bonus(pct, 'spd'), (v) => fmtNum(v, 2)),
+        row(l, it.s[k], it.s[k] * bonus(pct, k), (v) => fmtNum(v), 'From the game data, before Archon shards and arcanes')),
+      row('Sprint Speed', it.s.spd, it.s.spd * bonus(pct, 'spd'), (v) => fmtNum(v, 2)),
+      group('Ability'),
+      row('Duration', 100, ab('dur'), pctFmt, 'The game stops it at 12.5%'),
+      row('Efficiency', 100, Math.min(175, ab('eff')), pctFmt, 'The game caps it at 175%'),
+      row('Range', 100, ab('rng'), pctFmt, 'The game stops it at 34%'),
+      row('Strength', 100, ab('str'), pctFmt),
     ];
   } else {
     const before = weaponStats(it.s);
@@ -1087,33 +1091,32 @@ function statsPanel(b) {
     const types = DAMAGE_TYPES.filter((t) => before.dmg[t] || after.dmg[t]);
     const n = (d) => (v) => (v == null ? '–' : fmtNum(v, d));
     rows = [
+      group('Damage'),
       ...types.map((t) => row(capWord(t), before.dmg[t] ?? 0, after.dmg[t] ?? 0, n(1))),
-      row('<b>Damage per hit</b>', before.hit, after.hit, n(1)),
+      row('Total per hit', before.hit, after.hit, n(1)),
+      group('Weapon'),
       row('Critical chance', before.cc * 100, after.cc * 100, pctFmt),
       row('Critical multiplier', before.cm, after.cm, (v) => `${fmtNum(v, 2)}×`),
       row('Status chance', before.sc * 100, after.sc * 100, pctFmt),
       row('Multishot', before.ms, after.ms, n(2)),
       row(it.c === 'Melee' ? 'Attack speed' : 'Fire rate', before.fr, after.fr, n(2)),
       ...(before.mag ? [row('Magazine', before.mag, after.mag, n(0)), row('Reload (s)', before.rl, after.rl, n(2))] : []),
+      group('Average'),
       row('Average per shot', before.shot, after.shot, n(0), 'Damage per hit with crits on average, times multishot'),
       row('Burst per second', before.burst, after.burst, n(0), 'Average per shot times fire rate, without reloading'),
       ...(before.sustained ? [row('Sustained per second', before.sustained, after.sustained, n(0), 'Burst with reload time included')] : []),
     ];
   }
   return `
-    <h4>Stats <span class="muted small" style="text-transform:none;letter-spacing:0">approximate</span></h4>
+    <div class="st-list">${rows.join('')}</div>
     ${
       conditional.length
-        ? `<div class="row small" style="margin-bottom:6px">Count at full stacks:
+        ? `<div class="st-cond small"><div class="st-group">Count at full stacks</div>
              ${conditional.map((m) => `<label class="row"><input type="checkbox" ${b.cond.includes(m.name) ? 'checked' : ''} data-change="build-cond" data-name="${esc(m.name)}">${esc(m.name)}</label>`).join('')}
            </div>`
         : ''
     }
-    <div class="table-wrap stats-table"><table>
-      <thead><tr><th></th><th class="num">Base</th><th class="num">This build</th></tr></thead>
-      <tbody>${rows.join('')}</tbody>
-    </table></div>
-    <div class="small muted" style="margin-top:4px">At the target ranks. ${it.c === 'Warframe' ? 'Ability numbers themselves are not in the game data, only these totals.' : 'Against no armor and no faction bonus.'} Not counted: arcanes, Archon shards, Helminth, set bonuses${uncounted.length ? `, and effects the data does not spell out (${esc(uncounted.join(', '))})` : ''}.</div>`;
+    <div class="small muted st-note" title="${esc(`At the target ranks. ${it.c === 'Warframe' ? 'Ability numbers themselves are not in the game data, only these totals.' : 'Against no armor and no faction bonus.'} Not counted: arcanes, Archon shards, Helminth, set bonuses${uncounted.length ? `, and effects the data does not spell out (${uncounted.join(', ')})` : ''}.`)}">Approximate, hover for what is not counted.</div>`;
 }
 
 const modDone = (m) => (modRank(m.name) ?? -1) >= m.rank;
@@ -1338,39 +1341,88 @@ function slotEditor(b) {
   </div>`;
 }
 
+// Rank an arcane reaches with the copies you have: rank n takes (n+1)(n+2)/2, so −1 with none.
+const arcaneRankOf = (have) => Math.floor((Math.sqrt(8 * have + 1) - 3) / 2);
+// Diamonds like the game's: filled up to the rank your copies make, outlined up to the target.
+const diamonds = (have, target, max) =>
+  `<span class="diamonds">${Array.from({ length: max }, (_, i) => `<i class="${i < have ? 'have' : i < target ? 'want' : ''}"></i>`).join('')}</span>`;
+
+function arcaneSlot(b, i) {
+  const a = b.arcanes[i];
+  const key = `a${i}`;
+  const sel = selected(b) === key ? ' sel' : '';
+  if (!a)
+    return `<button type="button" class="arc-slot empty${sel}" data-action="build-select" data-key="${key}" aria-label="Arcane slot ${i + 1}, empty">
+      <span class="plus">+</span><span class="slot-label">Arcane</span></button>`;
+  const info = MODS.arcanes[a.name];
+  const got = Math.min(arcaneRankOf(a.have), info.max);
+  const need = arcaneCopies(a.rank);
+  return `<button type="button" class="arc-slot${a.have ? '' : ' missing'}${sel}" data-action="build-select" data-key="${key}" title="${esc(`${a.name}: ${a.have} of ${need} copies for rank ${a.rank}`)}">
+    <span class="arc-art">${artImg(info.i)}</span>
+    <span class="arc-name">${esc(a.name)}</span>
+    ${diamonds(got, a.rank, info.max)}
+    ${a.have < need ? `<span class="mod-flag${a.have ? '' : ' miss'}">${a.have ? `${a.have}/${need}` : 'Find'}</span>` : ''}
+  </button>`;
+}
+
+// The panel for a clicked arcane slot: copies you have, target rank, where it drops.
+function arcaneEditor(b, i) {
+  const a = b.arcanes[i];
+  const cat = buildCat(b);
+  if (!a)
+    return `<div class="slot-editor">
+      <div class="row"><b>Arcane slot ${i + 1}</b><span class="muted small">empty</span></div>
+      <form class="toolbar" data-form="build-add" style="margin:8px 0 0">
+        <input class="grow" name="name" list="dl-build-${cat}" placeholder="Arcane for this slot, e.g. ${cat === 'Warframe' ? 'Arcane Energize' : 'Primary Merciless'}" autocomplete="off" data-focus="build-arc-add:${esc(b.id)}" required>
+        <button class="primary small">Put here</button>
+      </form>
+    </div>`;
+  const info = MODS.arcanes[a.name];
+  const need = arcaneCopies(a.rank);
+  return `<div class="slot-editor">
+    <div class="row">${artImg(info.i, 'thumb')}<b>${esc(a.name)}</b><span class="small muted">${esc(info.t)} arcane · max R${info.max}${info.w ? ` · <a href="${esc(info.w)}" target="_blank" rel="noopener">Wiki ↗</a>` : ''}</span></div>
+    ${a.have < need ? `<div class="small muted" style="margin-top:4px">Where: ${whereFrom({ ...info, w: null })}</div>` : ''}
+    <div class="row" style="margin-top:8px">
+      <label class="row small">Copies you have
+        <input type="number" min="0" step="1" value="${a.have}" data-change="build-arc-have" data-name="${esc(a.name)}" data-focus="build-arc-have:${esc(b.id)}:${esc(a.name)}" style="width:70px"></label>
+      <label class="row small">Target rank
+        <input type="number" min="0" max="${info.max}" step="1" value="${a.rank}" data-change="build-arc-rank" data-name="${esc(a.name)}" data-focus="build-arc-rank:${esc(b.id)}:${esc(a.name)}" style="width:70px"></label>
+      <span class="spacer"></span>
+      <span class="small ${a.have >= need ? 'ok' : 'muted'}">${a.have >= need ? 'Enough copies' : `${fmtNum(need - a.have)} more of ${fmtNum(need)}`}</span>
+      <button class="small ghost danger" data-action="build-arc-remove" data-name="${esc(a.name)}">Remove</button>
+    </div>
+  </div>`;
+}
+
+// The upgrade screen as the game lays it out: capacity and stats on the left, aura (or stance) and
+// exilus over the middle of the eight slots, arcanes on the right.
 function modGrid(b) {
   const it = MODS.items[b.item];
   const slots = SLOTS[it.c];
   const cap = buildCapacity(b);
-  const over = cap.used - cap.total;
-  return `<div class="modgrid">
-    <div class="slot-top">
-      ${slots.aura || slots.stance ? slotHtml(b, 'top') : '<span></span>'}
-      <div class="cap-box" title="Capacity at the target ranks: rank ${it.cap}${b.potato ? `, doubled by the ${slots.potato}` : ''}${cap.bonus ? `, ${cap.bonus > 0 ? '+' : ''}${cap.bonus} from the ${it.c === 'Melee' ? 'stance' : 'aura'}` : ''}">
-        <span class="muted small">Capacity</span>
-        <b class="${over > 0 ? 'miss' : 'ok'}">${cap.total - cap.used}</b>
-        <span class="small muted">${cap.used} of ${cap.total} used</span>
-        ${over > 0 ? `<span class="small miss">${over} over</span>` : ''}
+  const left = cap.total - cap.used;
+  const key = selected(b);
+  return `<div class="upgrade">
+    <div class="up-left">
+      <div class="cap-head" title="Capacity left at the target ranks, of rank ${it.cap}${b.potato ? ` doubled by the ${esc(slots.potato)}` : ''}${cap.bonus ? `, ${cap.bonus > 0 ? '+' : ''}${cap.bonus} from the ${it.c === 'Melee' ? 'stance' : 'aura'}` : ''}">
+        <span>Capacity</span><b class="${left < 0 ? 'miss' : ''}">${left}/${cap.total}</b>
       </div>
-      ${slots.exilus ? slotHtml(b, 'x') : '<span></span>'}
+      <div class="cap-bar${left < 0 ? ' over' : ''}"><span style="width:${Math.min(100, Math.max(0, (cap.used / Math.max(1, cap.total)) * 100)).toFixed(1)}%"></span></div>
+      ${statsPanel(b)}
     </div>
-    <div class="slot-grid">${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => slotHtml(b, `n${i}`)).join('')}</div>
+    <div class="up-mid">
+      <div class="slot-top">
+        <span></span>
+        ${slots.aura || slots.stance ? slotHtml(b, 'top') : '<span></span>'}
+        ${slots.exilus ? slotHtml(b, 'x') : '<span></span>'}
+        <span></span>
+      </div>
+      <div class="slot-grid">${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => slotHtml(b, `n${i}`)).join('')}</div>
+      ${left < 0 ? `<div class="small miss">${-left} over capacity: polarize more slots${b.potato ? '' : ` or plan an ${esc(slots.potato)}`}.</div>` : ''}
+    </div>
+    <div class="up-right">${Array.from({ length: slots.arcanes }, (_, i) => arcaneSlot(b, i)).join('')}</div>
   </div>
-  ${over > 0 ? `<div class="small miss" style="margin-top:6px">${over} over capacity: polarize more slots${b.potato ? '' : ` or plan an ${esc(slots.potato)}`}.</div>` : ''}
-  ${slotEditor(b)}`;
-}
-
-function buildArcaneRow(b, a) {
-  const info = MODS.arcanes[a.name];
-  const need = arcaneCopies(a.rank);
-  return `<tr>
-    <td><div class="row" style="flex-wrap:nowrap">${artImg(info.i, 'thumb')}<div>${esc(a.name)}<div class="small muted">${esc(info.t)} arcane · max R${info.max}</div>${a.have < need ? `<div class="small muted">${whereFrom(info)}</div>` : ''}</div></div></td>
-    <td><input type="number" min="0" step="1" value="${a.have}" data-change="build-arc-have" data-name="${esc(a.name)}" data-focus="build-arc-have:${esc(b.id)}:${esc(a.name)}" aria-label="Copies of ${esc(a.name)} you have"></td>
-    <td><input type="number" min="0" max="${info.max}" step="1" value="${a.rank}" data-change="build-arc-rank" data-name="${esc(a.name)}" data-focus="build-arc-rank:${esc(b.id)}:${esc(a.name)}" aria-label="Target rank for ${esc(a.name)}"></td>
-    <td class="num">${fmtNum(Math.min(a.have, need))} / ${fmtNum(need)}</td>
-    <td>${a.have >= need ? '<span class="badge farm">Done</span>' : `<span class="badge vault">${fmtNum(need - a.have)} more</span>`}</td>
-    <td><button class="small ghost danger" data-action="build-arc-remove" data-name="${esc(a.name)}" title="Remove from this build">✕</button></td>
-  </tr>`;
+  ${key?.[0] === 'a' ? arcaneEditor(b, Number(key.slice(1))) : slotEditor(b)}`;
 }
 
 function buildCard(b) {
@@ -1414,17 +1466,6 @@ function buildCard(b) {
           <button class="small" style="margin-top:6px">Add these</button>
         </form>
       </details>
-
-      ${b.mods.length ? statsPanel(b) : ''}
-
-      ${
-        b.arcanes.length
-          ? `<h4>Arcanes</h4><div class="table-wrap"><table>
-              <thead><tr><th>Arcane</th><th>Copies you have</th><th>Target rank</th><th class="num">Copies</th><th></th><th></th></tr></thead>
-              <tbody>${b.arcanes.map((a) => buildArcaneRow(b, a)).join('')}</tbody>
-            </table></div>`
-          : ''
-      }
 
       ${
         slots.shards
