@@ -212,7 +212,9 @@ th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
 th.sortable:hover { color: var(--text); }
 th.sorted { color: var(--gold); }
 button.badge { cursor: pointer; border: none; font: inherit; }
-.row-actions { white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+/* A table cell must stay a table cell (display: flex broke the row lines), so the gap comes from margins */
+.row-actions { white-space: nowrap; }
+.row-actions > * + * { margin-left: 6px; }
 
 /* Builds */
 .build { margin-bottom: 14px; }
@@ -407,3 +409,11 @@ img.res-icon { object-fit: contain; background: rgba(255, 255, 255, 0.04); }
 .steps li.done .step-mark { border-color: rgba(111, 211, 154, 0.6); }
 .daily { margin: 0 0 10px; padding-left: 20px; line-height: 1.7; }
 .steps li.next .step-mark { border-color: var(--gold); }
+
+/* Phones: stat tiles two by two, and the Sell guide drops its two least needed columns (instant sell, ducats per plat) */
+@media (max-width: 600px) {
+  .grid.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat input[type="number"] { width: 100% !important; min-width: 0; }
+  .trade-table th:nth-child(4), .trade-table td:nth-child(4), .trade-table th:nth-child(6), .trade-table td:nth-child(6) { display: none; }
+}
+details.note > summary { cursor: pointer; }

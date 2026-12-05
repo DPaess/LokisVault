@@ -712,8 +712,9 @@ function whereToGet(part) {
   } else {
     const price = priceOf(part);
     const url = marketUrl(part);
-    const buy = price != null ? `Buy on ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">warframe.market</a>` : 'warframe.market'} for ~${fmtP(price)}` : `Buy it on ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">warframe.market</a>` : 'warframe.market'}`;
-    lines.push(`<span class="badge vault">Vaulted</span> ${buy}, or wait for its relics in Prime Resurgence (Varzia).`);
+    // Short on purpose: the card says once that vaulted parts can come back in Prime Resurgence.
+    const market = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">warframe.market</a>` : 'warframe.market';
+    lines.push(`<span class="badge vault">Vaulted</span> ${price != null ? `~${fmtP(price)} on ${market}` : `buy on ${market}`}`);
   }
   return lines.map((l) => `<div>${l}</div>`).join('');
 }
@@ -750,6 +751,7 @@ function wishCard(set, need) {
       ${bar(have, total)}
       <div class="small muted" style="margin-top:4px">${have} of ${total} parts</div>
       <div style="margin-top:8px">${lines.join('')}</div>
+      ${setMissing(set).some((p) => DATA.parts[p.name] && !(DATA.parts[p.name].relics ?? []).some((r) => DATA.relics[r]?.farmable)) ? '<p class="small muted" style="margin:8px 0 0">Vaulted parts can also return with their relics in Prime Resurgence (Varzia).</p>' : ''}
       <div class="row" style="margin-top:10px">
         <span class="spacer"></span>
         <button class="small${have === total ? ' primary' : ''}" data-action="wish-built" data-set="${esc(set)}">Mark as built</button>
@@ -1660,7 +1662,7 @@ function buildCard(b) {
         ${b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">Open plan ↗</a>` : ''}
       </div>
       <div style="margin-top:10px">${bar(prog.done, prog.total)}</div>
-      <div class="small muted" style="margin-top:4px">${prog.total ? `${fmtNum(prog.done, 1)} of ${prog.total} steps done` : 'Add mods and arcanes below'}${endo ? ` · ${fmtNum(endo)} Endo to rank` : ''}</div>
+      <div class="small muted" style="margin-top:4px">${prog.total ? `${Math.round((prog.done / prog.total) * 100)}% done` : 'Add mods and arcanes below'}${endo ? ` · ${fmtNum(endo)} Endo to rank` : ''}</div>
 
       <h4>Mods</h4>
       ${modGrid(b)}
@@ -2440,7 +2442,7 @@ VIEWS.missions = () => {
   });
   return `
     ${head('Missions', 'Where to go for what your wishlist is still missing.')}
-    <p class="note small">Planet drops have no published rates, so they count as how many resources you are short of drop there, raised by the drop bonus. Missions are counted on Steel Path (+100% resource drops), which every star chart node has, except normal fissures, which are played in normal mode. Dark Sector and Steel Path bonuses add together and raise resource drops during the mission, not its reward table. Rewards and relic chances are the average per mission reward, so a long endless reward and a quick capture count the same. Open Void Fissures are listed next to the normal missions: same drops and rewards, plus the relic you crack, counted as your best relic of that tier for a missing part.</p>
+    <details class="note small"><summary><b>How missions are scored</b></summary><p style="margin:6px 0 0">Planet drops have no published rates, so they count as how many resources you are short of drop there, raised by the drop bonus. Missions are counted on Steel Path (+100% resource drops), which every star chart node has, except normal fissures, which are played in normal mode. Dark Sector and Steel Path bonuses add together and raise resource drops during the mission, not its reward table. Rewards and relic chances are the average per mission reward, so a long endless reward and a quick capture count the same. Open Void Fissures are listed next to the normal missions: same drops and rewards, plus the relic you crack, counted as your best relic of that tier for a missing part.</p></details>
     <div class="toolbar">
       <input class="grow" type="search" placeholder="Search node or planet" value="${esc(f.q)}" data-input="miss-q" data-focus="miss-q" aria-label="Search missions">
       <select data-change="miss-filter" data-key="kind" aria-label="Mission type"><option value="">Any mission type</option>${[...new Set(FARM.missions.map(missionKind))].sort().map((k) => opt(k, k, f.kind)).join('')}</select>
@@ -2604,6 +2606,13 @@ function spareSets(need) {
 }
 
 VIEWS.trade = () => {
+  if (ui.tradeSec === 'mods' && MODS) {
+    const partsN = Object.keys(state.parts).filter((p) => spareOf(needs(), p) > 0).length;
+    return `${head('Sell guide: plat, ducats or Endo', 'Spare mods are the copies beyond the one you use, plus mods no build uses. Prices are the lowest sell order from a player online or in game on warframe.market.')}
+      ${pricePanel()}
+      ${tradeSwitch('mods', partsN)}
+      ${modSellPanel()}`;
+  }
   const need = needs();
   const f = (ui.trade ??= { q: '', verdict: '', type: '', sort: 'verdict', dir: 'asc' });
   const q = norm(f.q);
@@ -2641,6 +2650,7 @@ VIEWS.trade = () => {
   return `
     ${head('Sell guide: plat, ducats or Endo', 'Spare parts are the ones you own beyond what your wishlist needs. Prices are the lowest sell order from a player online or in game on warframe.market, at the time of the last refresh.')}
     ${pricePanel()}
+    ${tradeSwitch('parts', spares.length)}
     <div class="panel" style="margin-bottom:14px">
       <label class="row">Trade for ducats when one plat is worth at least
         <input type="number" min="1" step="1" value="${state.settings.ducatRatio}" data-change="ratio" data-focus="ratio" aria-label="Ducats per plat"> ducats</label>
@@ -2658,7 +2668,7 @@ VIEWS.trade = () => {
     }
     ${
       rows.length
-        ? `<div class="table-wrap"><table>
+        ? `<div class="table-wrap"><table class="trade-table">
             <thead><tr>${th('part', 'Part')}${th('spare', 'Spare', 'num')}${th('price', 'Price', 'num')}${th('buy', 'Instant sell', 'num')}${th('ducats', 'Ducats', 'num')}${th('ratio', 'D / p', 'num')}${th('verdict', 'Verdict')}<th></th></tr></thead>
             <tbody>${pg.items
               .map(
@@ -2692,8 +2702,20 @@ VIEWS.trade = () => {
               .map((s) => `<div class="reward"><span><b>${esc(s.set)}</b>${s.k > 1 ? ` ×${s.k}` : ''}</span><span class="meta">set ${fmtP(s.setP)} vs parts ${fmtP(s.partsP)} (+${fmtP(s.setP - s.partsP)})</span></div>`)
               .join('')}</div></div>`
         : ''
-    }
-    ${MODS ? modSellPanel() : ''}`;
+    }`;
+};
+
+// Prime parts and mods are two sections of the Sell guide, switched at the top, so the mod list is not
+// buried under a long parts table.
+function tradeSwitch(cur, partsN) {
+  const modsN = MODS ? modSellRows().length : 0;
+  return `<div class="seg" style="margin:0 0 14px">${[['parts', `Prime parts · ${partsN}`], ['mods', `Mods · ${modsN}`]]
+    .map(([v, l]) => `<button class="${cur === v ? 'primary' : ''}" data-action="trade-section" data-sec="${v}">${l}</button>`)
+    .join('')}</div>`;
+}
+ACTIONS['trade-section'] = (el) => {
+  ui.tradeSec = el.dataset.sec;
+  render();
 };
 
 // ---- Mods to sell or dissolve ------------------------------------------------------
