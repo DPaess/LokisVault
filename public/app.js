@@ -263,8 +263,10 @@ function homeSteps() {
       how: 'Screenshot Inventory → Resources for <a href="#data">Data</a>. Only the resources your wishlist uses are kept, and Missions uses them to tell you where to farm.' },
     { tab: 'mastery', title: 'Mark what you have mastered', done: mastered > 0, have: `${fmtNum(mastered)} items`,
       how: 'Screenshot Profile → Equipment (MAX RANK tiles count) for <a href="#data">Data</a>, or use the bulk buttons in Mastery for a quick first fill.' },
-    { tab: 'builds', title: 'Add your mods and plan builds', done: mods > 0 || state.builds.length > 0, have: `${fmtNum(mods)} mods, ${state.builds.length} builds`,
-      how: 'In Builds → My mods, paste a list like <code>Serration R10</code> or <code>Vitality x3</code>. Then plan a build for a frame or weapon and see the Endo, Forma and mods still missing.' },
+    { tab: 'mods', title: 'Add your mods', done: mods > 0, have: `${fmtNum(mods)} mods`,
+      how: 'In Mods, paste your collection one mod per line, like <code>Serration R10</code> or <code>Vitality x3</code>. Spare copies then show up in the Sell guide.' },
+    { tab: 'builds', title: 'Plan your builds', done: state.builds.length > 0, have: `${state.builds.length} builds`,
+      how: 'Start a build for a frame or weapon and drag mods into its slots. It shows the Endo, Forma, arcanes and mods still missing.' },
     { tab: 'data', title: 'Keep a backup', done: synced, have: 'sync on',
       how: 'Everything lives in this browser only. Export a JSON backup in <a href="#data">Data</a> now and then, or turn on sync to keep it in a secret Gist on your own GitHub account.' },
   ];
@@ -1715,21 +1717,15 @@ function buildCard(b) {
     </article>`;
 }
 
-// Builds or your mod collection, switched at the top of the tab.
-const buildsTabs = (cur) =>
-  `<div class="toolbar">${[['builds', 'Builds'], ['mods', 'My mods']]
-    .map(([v, l]) => `<button class="small${cur === v ? ' primary' : ''}" data-action="builds-view" data-view="${v}">${l}</button>`)
-    .join('')}<span class="spacer"></span><span class="small muted">Mod cards</span><div class="seg">${[['full', 'Full'], ['compact', 'Compact']]
+// The mod card style switch, at the top of Builds and Mods.
+const cardsSwitch = () =>
+  `<div class="toolbar"><span class="spacer"></span><span class="small muted">Mod cards</span><div class="seg">${[['full', 'Full'], ['compact', 'Compact']]
     .map(([v, l]) => `<button class="small${(state.settings.cards ?? 'full') === v ? ' primary' : ''}" data-action="cards-style" data-style="${v}">${l}</button>`)
     .join('')}</div></div>`;
 ACTIONS['cards-style'] = (el) => {
   if (el.dataset.style === 'compact') state.settings.cards = 'compact';
   else delete state.settings.cards;
   buildSave();
-};
-ACTIONS['builds-view'] = (el) => {
-  (ui.builds ??= {}).view = el.dataset.view;
-  render();
 };
 
 const MOD_GROUPS = ['Warframe', 'Primary', 'Shotgun', 'Secondary', 'Melee', 'Stance'];
@@ -1746,8 +1742,8 @@ function modsCollection() {
   const pg = page('mods', names, f);
   const owned = Object.keys(state.mods).length;
   return `
-    ${head('My mods', 'The mods you own and their rank, shared by every build. Mods your builds need but you do not have yet show greyed out. Set a rank on a card, or add mods below.')}
-    ${buildsTabs('mods')}
+    ${head('Mods', 'The mods you own and their rank, shared by every build. Mods your builds need but you do not have yet show greyed out. Set a rank on a card, or add mods below.')}
+    ${cardsSwitch()}
     <form class="toolbar" data-form="mods-add">
       <input class="grow" name="name" list="dl-all-mods" placeholder="Add a mod you own, e.g. Serration R10" autocomplete="off" data-focus="mods-add" required>
       <button class="primary">Add</button>
@@ -1871,9 +1867,11 @@ ACTIONS['mod-forget'] = (el) => {
   buildSave(`${el.dataset.name} removed from your mods`, true);
 };
 
+// Mods has its own tab (moved out of Builds on 2026-12-05). Builds and Mods share the collection.
+VIEWS.mods = () => (MODS ? modsCollection() : `${head('Mods')}<div class="empty">Could not load the mod data. Try reloading.</div>`);
+
 VIEWS.builds = () => {
   if (!MODS) return `${head('Builds')}<div class="empty">Could not load the mod data. Try reloading.</div>`;
-  if (ui.builds?.view === 'mods') return modsCollection();
   const n = buildNeeds();
   const findMods = [...n.mods].filter(([name]) => modRank(name) == null);
   const rankMods = [...n.mods].filter(([name, e]) => modRank(name) != null && modRank(name) < e.rank);
@@ -1892,7 +1890,7 @@ VIEWS.builds = () => {
   const builds = state.builds;
   return `
     ${head('Builds', 'Plan a build here or on Overframe and link it, then track what is left: mods to find and rank, arcane copies, Archon shards and Forma. One ranked mod serves every build, so Endo counts each mod once, at the highest rank any build wants.')}
-    ${buildsTabs('builds')}
+    ${cardsSwitch()}
     <div class="grid stats" style="margin-bottom:14px">
       ${stat('Endo to rank', fmtNum(n.endo), short(n.endo, state.wallet.endo ?? 0), wallet('endo', 'Endo'))}
       ${stat('Credits to rank', fmtNum(n.credits), short(n.credits, state.wallet.credits ?? 0), wallet('credits', 'Credits'))}
@@ -2737,7 +2735,7 @@ function modSellPanel() {
   const owned = Object.keys(state.mods).length + Object.keys(state.modSpares).length;
   return `<div class="panel" style="margin-top:14px">
     <h3>Mods to sell or dissolve</h3>
-    <p class="small muted">Spare copies sell unranked. Your only copy of a mod is listed when no build uses it, priced at its rank (maxed or unranked). Lowest sell order from a player online or in game, mod prices from ${MODPRICES_AT ? new Date(MODPRICES_AT).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'never'}. Set spares in My mods (Builds tab).</p>
+    <p class="small muted">Spare copies sell unranked. Your only copy of a mod is listed when no build uses it, priced at its rank (maxed or unranked). Lowest sell order from a player online or in game, mod prices from ${MODPRICES_AT ? new Date(MODPRICES_AT).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'never'}. Set spares in the <a href="#mods">Mods</a> tab.</p>
     <label class="row" style="margin:8px 0">Dissolve for Endo when a mod sells for less than
       <input type="number" min="1" step="1" value="${dissolveBelow()}" data-change="dissolve-below" data-focus="dissolve-below" aria-label="Dissolve below this many plat"> plat</label>
     <p class="small muted" style="margin:0 0 8px">Below that a trade is not worth your time, and mods with no live orders cannot be sold, so they go to Dissolve. Raise the number to dissolve more.</p>
@@ -2745,7 +2743,7 @@ function modSellPanel() {
       !Object.keys(MODPRICES).length
         ? '<div class="empty">No mod prices yet. They refresh once a day.</div>'
         : !owned
-          ? '<div class="empty">No mods yet. Add yours in Builds, My mods.</div>'
+          ? '<div class="empty">No mods yet. Add yours in the <a href="#mods">Mods</a> tab.</div>'
           : `<div class="toolbar">
                <label class="field">Show<select data-change="modsell-filter" data-key="kind">${opt('', 'Spares and unused copies', f.kind)}${opt('spare', 'Only spares', f.kind)}${opt('copy', 'Only unused copies', f.kind)}</select></label>
                <label class="field">Verdict<select data-change="modsell-filter" data-key="verdict">${opt('', 'Sell and dissolve', f.verdict)}${opt('sell', 'Sell', f.verdict)}${opt('dissolve', 'Dissolve', f.verdict)}</select></label>
