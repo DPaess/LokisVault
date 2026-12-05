@@ -14,6 +14,8 @@ let FARM = null; // farm.json: recipes, planet resources, mission rewards (null 
 let MODS = null; // mods.json: mods, arcanes, frames and weapons for the Builds tab (null if it could not load)
 let PRICES = {}; // prices.json -> prices
 let PRICES_AT = null;
+let MODPRICES = {}; // modprices.json -> mods: name -> { slug, max, r0, top } (unranked and maxed prices)
+let MODPRICES_AT = null;
 let state = null;
 const ui = {}; // per tab filters and transient UI state, not persisted
 
@@ -88,6 +90,7 @@ const emptyState = () => ({
   wishlist: [],
   mastered: {},
   mods: {}, // mod name -> rank of your copy (0 counts: you own it unranked)
+  modSpares: {}, // mod name -> extra copies beyond that one, unranked (what you could sell)
   builds: [],
   wallet: {}, // { endo, credits }
   settings: { ducatRatio: 10 },
@@ -114,6 +117,9 @@ function sanitize(raw) {
   for (const [name, r] of Object.entries(raw.mods ?? {})) {
     if (r == null || r === '' || !(Number(r) >= 0) || (MODS && !MODS.mods[name])) continue;
     s.mods[name] = Math.min(Math.floor(Number(r)), MODS?.mods[name]?.max ?? 99);
+  }
+  for (const [name, n] of Object.entries(raw.modSpares ?? {})) {
+    if (Number(n) > 0 && (!MODS || MODS.mods[name])) s.modSpares[name] = Math.min(Math.floor(Number(n)), 999);
   }
   s.builds = (Array.isArray(raw.builds) ? raw.builds : []).map(cleanBuild).filter(Boolean);
   for (const k of ['endo', 'credits']) if (Number(raw.wallet?.[k]) > 0) s.wallet[k] = Math.floor(Number(raw.wallet[k]));
@@ -236,7 +242,7 @@ const stat = (label, value, sub = '', extra = '') =>
 
 // Long pages render a first batch and grow on demand, instead of drawing hundreds of rows at once.
 // The count resets whenever that page's filters change (filters is any JSON-able value).
-const PAGE_SIZE = { relics: 24, parts: 50, wishlist: 12, mastery: 60, trade: 50, missions: 40, mods: 60 };
+const PAGE_SIZE = { relics: 24, parts: 50, wishlist: 12, mastery: 60, trade: 50, missions: 40, mods: 60, modsell: 50 };
 const pages = {}; // key -> { sig, limit }
 function page(key, items, filters = null) {
   const sig = JSON.stringify(filters);
@@ -1200,8 +1206,6 @@ function resolveBuildPart(text) {
 }
 const itemIndex = () => (itemIndex.map ??= new Map(Object.keys(MODS.items).map((n) => [norm(n), n])));
 
-// Adds a mod or arcane to a build at a target rank (max when not given), in the slot asked for
-// when it is free and fits. Returns an error text.
 // Why a mod cannot go on this build's item at all, or null when it can.
 function modMisfit(b, name) {
   const cat = buildCat(b);
@@ -1213,6 +1217,8 @@ function modMisfit(b, name) {
   return null;
 }
 
+// Adds a mod or arcane to a build at a target rank (max when not given), in the slot asked for
+// when it is free and fits. Returns an error text.
 function addToBuild(b, part, rank, key = null) {
   const cat = buildCat(b);
   const slots = SLOTS[cat];
@@ -1620,6 +1626,15 @@ function modsCollection() {
       <input class="grow" name="name" list="dl-all-mods" placeholder="Add a mod you own, e.g. Serration R10" autocomplete="off" data-focus="mods-add" required>
       <button class="primary">Add</button>
     </form>
+    <details class="panel" style="margin-bottom:14px"${ui.modsPasteOpen ? ' open' : ''}>
+      <summary><b>Paste your mod list</b> <span class="small muted">one mod per line, with its rank and how many copies</span></summary>
+      <form data-form="mods-paste" style="margin-top:8px">
+        <textarea name="text" rows="8" placeholder="Serration R10&#10;Vitality x3&#10;Primed Continuity R10&#10;3x Redirection&#10;Stretch R5 x2"></textarea>
+        <p class="small muted" style="margin:6px 0">Each mod you list is set to what the line says: the highest rank becomes your copy, the other copies count as spares (unranked). Mods you do not list stay as they are.</p>
+        <button class="primary small">Set these mods</button>
+      </form>
+      ${ui.modsPasteReport ?? ''}
+    </details>
     <div class="toolbar">
       <input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="mods-q" data-focus="mods-q">
       <label class="field">Type<select data-change="mods-filter" data-key="type">${opt('', 'All', f.type)}${MOD_GROUPS.map((t) => opt(t, t, f.type)).join('')}</select></label>
@@ -1641,6 +1656,7 @@ function modsCollection() {
                         ? `<button class="small" data-action="mod-got" data-name="${esc(n)}">I have it</button>${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where ↗</a>` : ''}`
                         : `<input type="number" min="0" max="${info.max}" step="1" value="${have}" data-change="mod-have" data-name="${esc(n)}" data-focus="coll:${esc(n)}" aria-label="Rank of your ${esc(n)}">
                            ${have < info.max ? `<button class="small" data-action="mod-max" data-name="${esc(n)}" title="Set to max rank">Max</button>` : ''}
+                           <label class="row small" title="Extra copies beyond the one you use, unranked. They show in Sell or ducat.">+<input type="number" min="0" step="1" value="${state.modSpares[n] ?? 0}" data-change="mod-spare" data-name="${esc(n)}" data-focus="spare:${esc(n)}" aria-label="Spare copies of ${esc(n)}">spare</label>
                            <button class="small ghost danger" data-action="mod-forget" data-name="${esc(n)}" title="I do not have it">✕</button>`
                     }
                   </div>
@@ -1664,6 +1680,56 @@ FORMS['mods-add'] = (form, fd) => {
   state.mods[part.name] = Math.min(rank ?? 0, MODS.mods[part.name].max);
   buildSave(`${part.name}: rank ${state.mods[part.name]}`);
 };
+CHANGES['mod-spare'] = (el) => {
+  const n = clampInt(el.value, 0, 999);
+  if (n) state.modSpares[el.dataset.name] = n;
+  else delete state.modSpares[el.dataset.name];
+  buildSave(`${el.dataset.name}: ${n} spare`);
+};
+// One line of a pasted mod list: "Serration R10", "Vitality x3", "3x Redirection", "Stretch R5 x2".
+function parseModLine(line) {
+  let text = line.trim();
+  let count = 1;
+  let rank = 0;
+  const c = text.match(/(?:^|\s)(?:x\s*(\d{1,3})|(\d{1,3})\s*x)(?=\s|$)/i);
+  if (c) {
+    count = Number(c[1] ?? c[2]);
+    text = text.replace(c[0], ' ');
+  }
+  const r = text.match(/\b(?:r|rank)\s*(\d{1,2})\b/i);
+  if (r) {
+    rank = Number(r[1]);
+    text = text.replace(r[0], ' ');
+  }
+  text = text.replace(/^[\s•*·\-–—.)]+/, '').replace(/[()[\]]/g, ' ');
+  const part = resolveBuildPart(text);
+  return part?.kind === 'mod' ? { name: part.name, rank: Math.min(rank, MODS.mods[part.name].max), count: Math.max(1, count) } : null;
+}
+FORMS['mods-paste'] = (form, fd) => {
+  const seen = new Map(); // name -> { rank, count }
+  const failed = [];
+  for (const line of String(fd.get('text') ?? '').split('\n').filter((l) => l.trim())) {
+    const m = parseModLine(line);
+    if (!m) {
+      failed.push(line.trim());
+      continue;
+    }
+    const e = seen.get(m.name) ?? { rank: 0, count: 0 };
+    seen.set(m.name, { rank: Math.max(e.rank, m.rank), count: e.count + m.count });
+  }
+  if (seen.size) checkpoint();
+  for (const [name, { rank, count }] of seen) {
+    state.mods[name] = rank;
+    if (count > 1) state.modSpares[name] = count - 1;
+    else delete state.modSpares[name];
+  }
+  ui.modsPasteOpen = true;
+  ui.modsPasteReport = `<div class="small" style="margin-top:8px"><span class="ok">${seen.size} mods set</span>${
+    failed.length ? `. <span class="miss">Not recognised (${failed.length}):</span> ${esc(failed.join(' · '))}` : ''
+  }</div>`;
+  save(seen.size ? `${seen.size} mods set` : '', Boolean(seen.size));
+  render();
+};
 ACTIONS['mod-got'] = (el) => {
   state.mods[el.dataset.name] = 0;
   buildSave(`${el.dataset.name}: rank 0`);
@@ -1675,6 +1741,7 @@ ACTIONS['mod-max'] = (el) => {
 ACTIONS['mod-forget'] = (el) => {
   checkpoint();
   delete state.mods[el.dataset.name];
+  delete state.modSpares[el.dataset.name];
   buildSave(`${el.dataset.name} removed from your mods`, true);
 };
 
@@ -1790,8 +1857,10 @@ FORMS['build-paste'] = (form, fd) => {
 CHANGES['mod-have'] = (el) => {
   checkpoint();
   const name = el.dataset.name;
-  if (el.value === '') delete state.mods[name];
-  else state.mods[name] = clampInt(el.value, 0, MODS.mods[name]?.max ?? 10);
+  if (el.value === '') {
+    delete state.mods[name];
+    delete state.modSpares[name];
+  } else state.mods[name] = clampInt(el.value, 0, MODS.mods[name]?.max ?? 10);
   buildSave(state.mods[name] == null ? `${name}: not owned` : `${name}: rank ${state.mods[name]}`, true);
 };
 CHANGES['build-mod-rank'] = (el) => {
@@ -2499,7 +2568,91 @@ VIEWS.trade = () => {
               .map((s) => `<div class="reward"><span><b>${esc(s.set)}</b>${s.k > 1 ? ` ×${s.k}` : ''}</span><span class="meta">set ${fmtP(s.setP)} vs parts ${fmtP(s.partsP)} (+${fmtP(s.setP - s.partsP)})</span></div>`)
               .join('')}</div></div>`
         : ''
-    }`;
+    }
+    ${MODS ? modSellPanel() : ''}`;
+};
+
+// ---- Mods you could sell ----------------------------------------------------------
+// Spare copies (beyond the one you use) sell at the unranked price. Your one copy of a mod that no
+// build uses is listed too, priced at its rank: maxed at the max rank price, anything else at the
+// unranked one (the market has few orders in between). Sorted by price, highest first.
+const modPrice = (p, rank) => {
+  const at = rank > 0 && rank >= p.max && p.top ? p.top : p.r0;
+  return { sell: at?.sell ?? at?.sellMed ?? null, buy: at?.buy ?? null, maxed: at === p.top && rank > 0 };
+};
+function modSellRows() {
+  const used = buildNeeds().mods;
+  const rows = [];
+  for (const name of new Set([...Object.keys(state.mods), ...Object.keys(state.modSpares)])) {
+    const p = MODPRICES[name];
+    if (!p) continue;
+    const spare = state.modSpares[name] ?? 0;
+    if (spare > 0) rows.push({ name, kind: 'spare', n: spare, rank: 0, ...modPrice(p, 0), what: `${spare} spare${spare > 1 ? 's' : ''}, unranked` });
+    const rank = state.mods[name];
+    if (rank != null && !used.has(name))
+      rows.push({ name, kind: 'copy', n: 1, rank, ...modPrice(p, rank), what: `Your R${rank} copy, in no build` });
+  }
+  return rows.filter((r) => r.sell != null || r.buy != null);
+}
+function modSellPanel() {
+  const f = (ui.modsell ??= { min: 0, kind: '' });
+  const all = modSellRows();
+  const rows = all
+    .filter((r) => (r.sell ?? r.buy ?? 0) >= f.min && (!f.kind || r.kind === f.kind))
+    .sort((a, b) => (b.sell ?? b.buy ?? 0) - (a.sell ?? a.buy ?? 0) || a.name.localeCompare(b.name));
+  const pg = page('modsell', rows, f);
+  const opt = (v, l, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${l}</option>`;
+  const owned = Object.keys(state.mods).length + Object.keys(state.modSpares).length;
+  return `<div class="panel" style="margin-top:14px">
+    <h3>Mods you could sell</h3>
+    <p class="small muted">Spare copies sell unranked. Your only copy of a mod is listed when no build uses it, priced at its rank (maxed or unranked). Lowest sell order from a player online or in game, mod prices from ${MODPRICES_AT ? new Date(MODPRICES_AT).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'never'}. Set spares in My mods (Builds tab).</p>
+    ${
+      !Object.keys(MODPRICES).length
+        ? '<div class="empty">No mod prices yet. They refresh once a day.</div>'
+        : !owned
+          ? '<div class="empty">No mods yet. Add yours in Builds, My mods.</div>'
+          : `<div class="toolbar">
+               <label class="field">Show<select data-change="modsell-filter" data-key="kind">${opt('', 'Spares and unused copies', f.kind)}${opt('spare', 'Only spares', f.kind)}${opt('copy', 'Only unused copies', f.kind)}</select></label>
+               <label class="field">Price<select data-change="modsell-filter" data-key="min">${[0, 5, 10, 20, 50].map((v) => opt(v, v ? `${v}p and up` : 'Any', f.min)).join('')}</select></label>
+               <span class="muted small">${rows.length} of ${all.length} shown · ${fmtP(sum(rows.map((r) => (r.sell ?? 0) * r.n)))} at the lowest sell prices</span>
+             </div>
+             ${
+               rows.length
+                 ? `<div class="table-wrap"><table>
+                     <thead><tr><th>Mod</th><th>What</th><th class="num">Price</th><th class="num">Instant sell</th><th class="num">Total</th><th></th></tr></thead>
+                     <tbody>${pg.items
+                       .map((r) => {
+                         const p = MODPRICES[r.name];
+                         return `<tr>
+                           <td><div class="row" style="flex-wrap:nowrap">${artImg(MODS.mods[r.name]?.i, 'thumb')}<a href="https://warframe.market/items/${esc(p.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>${p.stale ? ' <span class="badge" title="Last refresh failed, showing an older price">old</span>' : ''}</div></td>
+                           <td class="small">${esc(r.what)}${r.kind === 'copy' && r.rank > 0 && !r.maxed ? ' <span class="muted">(priced unranked)</span>' : r.maxed ? ' <span class="muted">(maxed price)</span>' : ''}</td>
+                           <td class="num">${fmtP(r.sell)}</td>
+                           <td class="num">${fmtP(r.buy)}</td>
+                           <td class="num">${fmtP(r.sell == null ? null : r.sell * r.n)}</td>
+                           <td class="row-actions"><button class="small" data-action="mod-sold" data-name="${esc(r.name)}" data-kind="${r.kind}" title="${r.kind === 'spare' ? 'Take one spare copy out' : 'Take this copy out of your mods'}">Sold</button></td>
+                         </tr>`;
+                       })
+                       .join('')}</tbody>
+                   </table></div>${pg.more}`
+                 : '<div class="empty">Nothing matches these filters.</div>'
+             }`
+    }
+  </div>`;
+}
+CHANGES['modsell-filter'] = (el) => {
+  ui.modsell[el.dataset.key] = el.dataset.key === 'min' ? Number(el.value) : el.value;
+  render();
+};
+ACTIONS['mod-sold'] = (el) => {
+  const name = el.dataset.name;
+  checkpoint();
+  if (el.dataset.kind === 'spare') {
+    const n = (state.modSpares[name] ?? 0) - 1;
+    if (n > 0) state.modSpares[name] = n;
+    else delete state.modSpares[name];
+  } else delete state.mods[name];
+  save(`Sold ${name}`, true);
+  render();
 };
 
 // A table header that sorts by its column: click to sort, click again to reverse.
@@ -3474,12 +3627,12 @@ function fillDatalists() {
 function fillSources() {
   const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' }) : 'never');
   document.getElementById('sources').textContent =
-    `Game data ${day(DATA.generatedAt)} (${DATA.sources.items}). Prices ${day(PRICES_AT)} from warframe.market.`;
+    `Game data ${day(DATA.generatedAt)} (${DATA.sources.items}). Prices ${day(PRICES_AT)}, mod prices ${day(MODPRICES_AT)}, from warframe.market.`;
 }
 
 async function init() {
   try {
-    const [items, prices, farm, mods] = await Promise.all([
+    const [items, prices, farm, mods, modprices] = await Promise.all([
       fetch('data/items.json').then((r) => {
         if (!r.ok) throw new Error(`items.json HTTP ${r.status}`);
         return r.json();
@@ -3487,12 +3640,15 @@ async function init() {
       fetch('data/prices.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch('data/farm.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch('data/mods.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('data/modprices.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
     DATA = items;
     FARM = farm;
     MODS = mods;
     PRICES = prices?.prices ?? {};
     PRICES_AT = prices?.generatedAt ?? null;
+    MODPRICES = modprices?.mods ?? {};
+    MODPRICES_AT = modprices?.generatedAt ?? null;
   } catch (err) {
     view.innerHTML = `<div class="empty">Could not load game data (${esc(err.message)}). Try reloading.</div>`;
     return;
