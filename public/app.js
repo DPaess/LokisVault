@@ -1325,9 +1325,11 @@ function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls 
       ${flag ? `<span class="mod-flag${have == null ? ' miss' : ''}">${flag}</span>` : ''}
       <div class="mc-body">
         <div class="mod-name">${esc(name)}</div>
-        ${full ? `<div class="mc-text">${modLines(info, rank).map((l) => `<div>${esc(l)}</div>`).join('')}</div><div class="mc-type">${esc(info.t)}${info.c && !['WARFRAME', 'AURA'].includes(info.c) && info.t === 'Warframe' ? ` · ${esc(info.c)}` : ''}</div>` : ''}
+        ${full ? `<div class="mc-text">${modLines(info, rank).map((l) => `<div>${esc(l)}</div>`).join('')}</div>` : ''}
       </div>
-    </div></div>
+      </div>
+      ${full ? `<div class="mc-type">${esc(info.t)}${info.c && !['WARFRAME', 'AURA'].includes(info.c) && info.t === 'Warframe' ? ` · ${esc(info.c)}` : ''}</div>` : ''}
+    </div>
     ${pips(have, target ?? 0, info.max)}
   </div>`;
 }

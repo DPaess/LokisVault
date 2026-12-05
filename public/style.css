@@ -338,7 +338,14 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 .cards-full .mod-art { position: relative; flex: 0 0 50%; }
 .cards-full .mod-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, #141821 100%); }
 .cards-full .mc-body { flex: 1; min-height: 96px; display: flex; flex-direction: column; gap: 5px; padding: 4px 10px 24%; }
-.cards-full .mc-type { position: absolute; left: 0; right: 0; bottom: 5%; z-index: 3; }
+/* The type sits in the bottom frame bar's dark strip. The bar's height follows the card's width, so its
+   centre is given in cqw (the label sits outside .mc-in, which clips), measured on each frame piece (the dark strip's distance from the bottom over the piece's width). */
+.cards-full .mc-frame { container-type: inline-size; --bar: 5.8; }
+.cards-full .f-legendary { --bar: 3.5; }
+.cards-full .f-amalgam { --bar: 7.8; }
+.cards-full .f-galvanized { --bar: 6.0; }
+.cards-full .f-peculiar { --bar: 16.7; }
+.cards-full .mc-type { position: absolute; left: 0; right: 0; bottom: calc(var(--bar) * 1cqw); transform: translateY(50%); line-height: 1; z-index: 3; font-size: 9px; letter-spacing: 0.05em; }
 .cards-full .mod-name { font-size: 15px; margin-top: 2px; }
 .mc-text { font-size: 12px; line-height: 1.3; color: #d6dbe4; }
 .cards-full .mc-frame { aspect-ratio: auto; display: flex; }
