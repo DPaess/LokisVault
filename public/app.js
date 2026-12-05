@@ -1304,7 +1304,7 @@ function modLines(info, rank) {
   );
 }
 
-function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls = '' }) {
+function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls = '', full = cardsFull() }) {
   const info = MODS.mods[name];
   const how = pol == null ? 'none' : slotMatch(info.p, pol);
   const flag = have == null ? 'Find' : target != null && have < target ? `R${have}→${target}` : '';
@@ -1312,14 +1312,14 @@ function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls 
   const drain = cost == null ? Math.abs(info.dr) + rank : cost;
   const where = how === 'match' ? ', slot matches' : how === 'mismatch' ? ', slot does not match' : '';
   const drainTitle = cost == null ? 'Drain at this rank, before polarity' : cost < 0 ? `Capacity it adds${where}` : `Capacity it uses${where}`;
-  const full = cardsFull();
-  return `<div class="mod-card r-${info.r}${info.p === 'umbra' ? ' umbra' : ''}${have == null ? ' missing' : ''}${cls}" ${attrs} title="${esc(`${name}: ${RARITY_NAME[info.r]} ${info.t} mod, ${polLabel(info.p)}, max rank ${info.max}${have == null ? ', not owned' : `, your copy R${have}`}`)}">
+  // data-* lets the hover zoom draw the same card large. The zoom replaces a title tooltip.
+  return `<div class="mod-card r-${info.r}${info.p === 'umbra' ? ' umbra' : ''}${have == null ? ' missing' : ''}${cls}" ${attrs} data-mod="${esc(name)}" data-target="${target ?? ''}" data-cost="${cost ?? ''}" data-pol="${pol ?? ''}" aria-label="${esc(`${name}: ${RARITY_NAME[info.r]} ${info.t} mod, ${polLabel(info.p)}, max rank ${info.max}${have == null ? ', not owned' : `, your copy R${have}`}`)}">
     <div class="mc-frame f-${frameOf(name, info)}">
       <img class="mc-top" src="img/frames/${frameOf(name, info)}-top.png" alt="" draggable="false">
       <img class="mc-bot" src="img/frames/${frameOf(name, info)}-bottom.png" alt="" draggable="false">
       <div class="mc-in">
       <div class="mod-art">${artImg(info.i)}</div>
-      <span class="mod-drain ${how}" title="${drainTitle}">${drain < 0 ? `+${-drain}` : drain}${polIcon(info.p)}</span>
+      <span class="mod-drain ${how}" data-tip="${drainTitle}">${drain < 0 ? `+${-drain}` : drain}${polIcon(info.p)}</span>
       ${flag ? `<span class="mod-flag${have == null ? ' miss' : ''}">${flag}</span>` : ''}
       <div class="mc-body">
         <div class="mod-name">${esc(name)}</div>
@@ -1329,6 +1329,61 @@ function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls 
     ${pips(have, target ?? 0, info.max)}
   </div>`;
 }
+
+// Hover zoom, like Overframe's: resting the mouse on a mod card shows it large and full (with its
+// text even when cards are compact) next to it, with rarity, polarity, your copy and the market
+// price under it. Mouse only: touch screens have no hover, and it hides while dragging.
+const zoomEl = document.createElement('div');
+zoomEl.id = 'mod-zoom';
+zoomEl.className = 'cards-full';
+zoomEl.hidden = true;
+document.body.append(zoomEl);
+let zoomFor = null;
+let zoomTimer = null;
+const canHover = matchMedia('(hover: hover) and (pointer: fine)');
+function showZoom(card) {
+  const name = card.dataset.mod;
+  const info = MODS?.mods[name];
+  if (!info) return;
+  const num = (v) => (v === '' || v == null ? null : Number(v));
+  const target = num(card.dataset.target);
+  const have = modRank(name);
+  const p = MODPRICES[name];
+  const price = (e) => (e ? e.sell ?? e.sellMed : null);
+  const market = p ? [price(p.r0) != null && `${fmtP(price(p.r0))} unranked`, p.max && price(p.top) != null && `${fmtP(price(p.top))} maxed`].filter(Boolean).join(' · ') : '';
+  zoomEl.innerHTML = `${modCard(name, { have, target, cost: num(card.dataset.cost), pol: card.dataset.pol || null, full: true })}
+    <div class="zoom-info">
+      <div>${RARITY_NAME[info.r]} ${esc(info.t)} mod · ${polLabel(info.p)} · max R${info.max}</div>
+      <div>${have == null ? '<span class="miss">Not in your mods</span>' : `Your copy R${have}${state.modSpares[name] ? ` + ${state.modSpares[name]} spare` : ''}`}${target != null && target !== have ? ` · shown at R${target}` : ''}</div>
+      ${market ? `<div>Market: ${market}</div>` : ''}
+    </div>`;
+  zoomEl.hidden = false;
+  const r = card.getBoundingClientRect();
+  const w = zoomEl.offsetWidth;
+  const h = zoomEl.offsetHeight;
+  const gap = 14;
+  const left = r.right + gap + w <= innerWidth ? r.right + gap : Math.max(8, r.left - gap - w);
+  const top = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), innerHeight - h - 8);
+  zoomEl.style.left = `${left}px`;
+  zoomEl.style.top = `${top}px`;
+}
+function hideZoom() {
+  clearTimeout(zoomTimer);
+  zoomFor = null;
+  zoomEl.hidden = true;
+}
+view.addEventListener('mouseover', (e) => {
+  if (!canHover.matches) return;
+  const card = e.target.closest?.('.mod-card[data-mod]');
+  if (card === zoomFor) return;
+  hideZoom();
+  if (!card) return;
+  zoomFor = card;
+  zoomTimer = setTimeout(() => card.isConnected && showZoom(card), 180);
+});
+view.addEventListener('mouseleave', hideZoom);
+for (const ev of ['dragstart', 'mousedown', 'wheel']) view.addEventListener(ev, hideZoom, { passive: true });
+addEventListener('scroll', hideZoom, { passive: true });
 
 function slotHtml(b, key) {
   const m = modAt(b, key);
@@ -3553,6 +3608,7 @@ const currentTab = () => {
 
 // Re-rendering replaces the DOM, so remember which field had focus (by data-focus) and restore it.
 function render() {
+  hideZoom();
   const tab = currentTab();
   const active = document.activeElement;
   const key = view.contains(active) ? active.dataset.focus : null;

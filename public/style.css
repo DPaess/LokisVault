@@ -348,6 +348,17 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 .mc-type { margin-top: auto; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .cards-full .mod-flag { left: 9px; top: 7px; }
 
+/* Hover zoom: the card large, like Overframe's preview */
+#mod-zoom { position: fixed; z-index: 60; width: 270px; pointer-events: none; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.75)); }
+#mod-zoom .mod-name { font-size: 19px; }
+#mod-zoom .mc-text { font-size: 14px; line-height: 1.35; }
+#mod-zoom .mc-type { font-size: 11px; }
+#mod-zoom .mod-drain { font-size: 15px; line-height: 21px; top: 9px; right: 12px; }
+#mod-zoom .mod-drain .pol-ico { font-size: 16px; }
+#mod-zoom .mod-card > .pips { margin-top: 6px; }
+#mod-zoom .pips i { width: 7px; height: 7px; }
+.zoom-info { margin-top: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: rgba(12, 14, 19, 0.95); font-size: 12px; line-height: 1.45; color: var(--text); text-align: center; }
+
 /* The collection strip under the slots, like the game's */
 .mod-strip { margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: rgba(0, 0, 0, 0.22); display: grid; gap: 8px; }
 .mod-strip.over { outline: 2px dashed var(--bad); outline-offset: 2px; }
