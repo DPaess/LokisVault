@@ -278,7 +278,7 @@ VIEWS.home = () => {
   const daily = [
     ['missions', 'Missions', 'where to farm today: resources you are short of, relics for missing parts and the live Void Fissures'],
     ['relics', 'Relics', 'which relics to crack, by expected value and wanted parts'],
-    ['trade', 'Spares', 'what to sell for platinum, trade to Baro for ducats or dissolve for Endo'],
+    ['trade', 'Sell guide', 'what to sell for platinum, trade to Baro for ducats or dissolve for Endo'],
     ['builds', 'Builds', 'the next mod to rank or find for the build you are working on'],
   ];
   return `
@@ -1782,7 +1782,7 @@ function modsCollection() {
                         ? `<button class="small" data-action="mod-got" data-name="${esc(n)}">I have it</button>${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where ↗</a>` : ''}`
                         : `<input type="number" min="0" max="${info.max}" step="1" value="${have}" data-change="mod-have" data-name="${esc(n)}" data-focus="coll:${esc(n)}" aria-label="Rank of your ${esc(n)}">
                            ${have < info.max ? `<button class="small" data-action="mod-max" data-name="${esc(n)}" title="Set to max rank">Max</button>` : ''}
-                           <label class="row small" title="Extra copies beyond the one you use, unranked. They show in Spares.">+<input type="number" min="0" step="1" value="${state.modSpares[n] ?? 0}" data-change="mod-spare" data-name="${esc(n)}" data-focus="spare:${esc(n)}" aria-label="Spare copies of ${esc(n)}">spare</label>
+                           <label class="row small" title="Extra copies beyond the one you use, unranked. They show in the Sell guide.">+<input type="number" min="0" step="1" value="${state.modSpares[n] ?? 0}" data-change="mod-spare" data-name="${esc(n)}" data-focus="spare:${esc(n)}" aria-label="Spare copies of ${esc(n)}">spare</label>
                            <button class="small ghost danger" data-action="mod-forget" data-name="${esc(n)}" title="I do not have it">✕</button>`
                     }
                   </div>
@@ -2582,7 +2582,7 @@ ACTIONS['mastery-bulk'] = (el) => {
   render();
 };
 
-// ---- Spares (sell or ducat) ---------------------------------------------------------------
+// ---- Sell guide (sell, ducat or dissolve) ---------------------------------------------------------------
 
 function verdictFor(part) {
   const price = priceOf(part);
@@ -2641,7 +2641,7 @@ VIEWS.trade = () => {
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
 
   return `
-    ${head('Spares: sell, ducats or Endo', 'Spare parts are the ones you own beyond what your wishlist needs. Prices are the lowest sell order from a player online or in game on warframe.market, at the time of the last refresh.')}
+    ${head('Sell guide: plat, ducats or Endo', 'Spare parts are the ones you own beyond what your wishlist needs. Prices are the lowest sell order from a player online or in game on warframe.market, at the time of the last refresh.')}
     ${pricePanel()}
     <div class="panel" style="margin-bottom:14px">
       <label class="row">Trade for ducats when one plat is worth at least
