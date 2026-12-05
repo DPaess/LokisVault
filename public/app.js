@@ -1201,6 +1201,17 @@ const itemIndex = () => (itemIndex.map ??= new Map(Object.keys(MODS.items).map((
 
 // Adds a mod or arcane to a build at a target rank (max when not given), in the slot asked for
 // when it is free and fits. Returns an error text.
+// Why a mod cannot go on this build's item at all, or null when it can.
+function modMisfit(b, name) {
+  const cat = buildCat(b);
+  const info = MODS.mods[name];
+  if (!MOD_TYPES[cat].includes(info.t)) return `${name} is a ${info.t.toLowerCase()} mod, it does not fit ${b.item}`;
+  // Augments name their frame ("Nekros"), which the item name starts with ("Nekros Prime").
+  if (cat === 'Warframe' && info.c && !['WARFRAME', 'AURA'].includes(info.c) && !b.item.startsWith(info.c))
+    return `${name} is an augment for ${info.c}`;
+  return null;
+}
+
 function addToBuild(b, part, rank, key = null) {
   const cat = buildCat(b);
   const slots = SLOTS[cat];
@@ -1214,10 +1225,8 @@ function addToBuild(b, part, rank, key = null) {
   }
   const info = MODS.mods[part.name];
   if (b.mods.some((m) => m.name === part.name)) return `${part.name} is already in this build`;
-  if (!MOD_TYPES[cat].includes(info.t)) return `${part.name} is a ${info.t.toLowerCase()} mod, it does not fit ${b.item}`;
-  // Augments name their frame ("Nekros"), which the item name starts with ("Nekros Prime").
-  if (cat === 'Warframe' && info.c && !['WARFRAME', 'AURA'].includes(info.c) && !b.item.startsWith(info.c))
-    return `${part.name} is an augment for ${info.c}`;
+  const wrong = modMisfit(b, part.name);
+  if (wrong) return wrong;
   let at = null;
   if (key && !modAt(b, key) && fitsSlot(b, part.name, key)) at = key;
   else if (info.c === 'AURA' || info.t === 'Stance') at = fitsSlot(b, part.name, 'top') && !modAt(b, 'top') ? 'top' : null;
@@ -1394,6 +1403,45 @@ function arcaneEditor(b, i) {
   </div>`;
 }
 
+// The strip under the slots, like the game's mod collection: mods that fit this item and are not
+// in the build yet, yours by default or every one to plan with. Drag one onto a slot, or click it
+// to fill the selected slot (else the first free one). A mod dragged back here leaves the build.
+const COLL_SORTS = { rank: 'Rank', name: 'Name', drain: 'Drain' };
+function modStrip(b) {
+  const f = ((ui.coll ??= {})[b.id] ??= { q: '', sort: 'rank', all: false });
+  const q = norm(f.q);
+  const used = new Set(b.mods.map((m) => m.name));
+  const names = Object.keys(f.all ? MODS.mods : state.mods)
+    .filter((n) => MODS.mods[n] && !used.has(n) && !modMisfit(b, n) && (!q || norm(n).includes(q)));
+  const drain = (n) => Math.abs(MODS.mods[n].dr) + MODS.mods[n].max;
+  const by = {
+    rank: (x, y) => (modRank(y) ?? -1) - (modRank(x) ?? -1) || x.localeCompare(y),
+    name: (x, y) => x.localeCompare(y),
+    drain: (x, y) => drain(y) - drain(x) || x.localeCompare(y),
+  }[f.sort];
+  names.sort(by);
+  const LIMIT = 80;
+  const shown = names.slice(0, LIMIT);
+  const id = esc(b.id);
+  return `<div class="mod-strip" data-slot-drop="coll">
+    <div class="toolbar strip-bar">
+      <input type="search" class="grow" placeholder="Search" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search mods for this build">
+      <div class="seg">${[[false, 'My mods'], [true, 'All mods']]
+        .map(([v, l]) => `<button type="button" class="small${f.all === v ? ' primary' : ''}" data-action="coll-all" data-all="${v ? 1 : ''}">${l}</button>`)
+        .join('')}</div>
+      <label class="field">Sort<select data-change="coll-sort">${Object.entries(COLL_SORTS).map(([v, l]) => `<option value="${v}"${f.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    </div>
+    ${
+      shown.length
+        ? `<div class="strip">${shown
+            .map((n) => modCard(n, { have: modRank(n), target: null, attrs: `draggable="true" role="button" tabindex="0" data-action="coll-put" data-add="${esc(n)}"` }))
+            .join('')}</div>`
+        : `<div class="empty small">${q ? 'No mod matches.' : f.all ? 'Every mod that fits is already in the build.' : 'None of your mods fit here yet. Switch to All mods to plan with ones you do not have.'}</div>`
+    }
+    <div class="small muted">${names.length > LIMIT ? `${LIMIT} of ${names.length} shown, search to narrow. ` : ''}Drag a mod onto a slot, or click it to fill the selected slot. Drag a mod down here to take it out.</div>
+  </div>`;
+}
+
 // The upgrade screen as the game lays it out: capacity and stats on the left, aura (or stance) and
 // exilus over the middle of the eight slots, arcanes on the right.
 function modGrid(b) {
@@ -1422,7 +1470,8 @@ function modGrid(b) {
     </div>
     <div class="up-right">${Array.from({ length: slots.arcanes }, (_, i) => arcaneSlot(b, i)).join('')}</div>
   </div>
-  ${key?.[0] === 'a' ? arcaneEditor(b, Number(key.slice(1))) : slotEditor(b)}`;
+  ${key?.[0] === 'a' ? arcaneEditor(b, Number(key.slice(1))) : slotEditor(b)}
+  ${modStrip(b)}`;
 }
 
 function buildCard(b) {
@@ -1743,7 +1792,7 @@ ACTIONS['build-select'] = (el) => {
 view.addEventListener('dragstart', (e) => {
   const el = e.target.closest?.('.mod-card[draggable]');
   if (!el) return;
-  e.dataTransfer.setData('text/plain', JSON.stringify({ id: buildOf(el)?.id, key: el.dataset.key }));
+  e.dataTransfer.setData('text/plain', JSON.stringify({ id: buildOf(el)?.id, key: el.dataset.key, add: el.dataset.add }));
   e.dataTransfer.effectAllowed = 'move';
 });
 view.addEventListener('dragover', (e) => {
@@ -1763,7 +1812,13 @@ view.addEventListener('drop', (e) => {
   } catch {}
   const b = buildOf(t);
   if (!src || !b || b.id !== src.id) return render();
-  const err = moveMod(b, modAt(b, src.key), t.dataset.slotDrop);
+  const to = t.dataset.slotDrop;
+  if (to === 'coll') {
+    if (src.add || !modAt(b, src.key)) return render();
+    return removeFromBuild(b, modAt(b, src.key).name);
+  }
+  if (src.add) return putFromStrip(b, src.add, to);
+  const err = moveMod(b, modAt(b, src.key), to);
   if (err) {
     toast(err);
     return render();
@@ -1771,11 +1826,50 @@ view.addEventListener('drop', (e) => {
   ui.buildSel = { id: b.id, key: t.dataset.slotDrop };
   buildSave();
 });
-ACTIONS['build-mod-remove'] = (el) => {
+function removeFromBuild(b, name) {
   checkpoint();
+  b.mods = b.mods.filter((m) => m.name !== name);
+  if (ui.buildSel?.id === b.id) ui.buildSel = null;
+  buildSave(`Removed ${name}`, true);
+}
+ACTIONS['build-mod-remove'] = (el) => removeFromBuild(buildOf(el), el.dataset.name);
+
+// A mod from the strip into a slot. A mod already there goes back to the strip, as in the game.
+function putFromStrip(b, name, key) {
+  if (key && !fitsSlot(b, name, key)) {
+    toast(`${name} does not fit the ${slotName(b, key).toLowerCase()} slot`);
+    return render();
+  }
+  checkpoint();
+  const old = key ? modAt(b, key) : null;
+  if (old) b.mods = b.mods.filter((m) => m !== old);
+  const err = addToBuild(b, { kind: 'mod', name }, null, key);
+  if (err) {
+    if (old) b.mods.push(old);
+    toast(err);
+    return render();
+  }
+  ui.buildSel = { id: b.id, key: keyOf(b.mods.find((m) => m.name === name)) };
+  buildSave(old ? `${name} in, ${old.name} out` : `Added ${name}`, Boolean(old));
+}
+ACTIONS['coll-put'] = (el) => {
   const b = buildOf(el);
-  b.mods = b.mods.filter((m) => m.name !== el.dataset.name);
-  buildSave(`Removed ${el.dataset.name}`, true);
+  const key = selected(b);
+  // Fill the selected slot when it is a mod slot and the mod fits, else the first free one.
+  putFromStrip(b, el.dataset.add, key && key[0] !== 'a' && fitsSlot(b, el.dataset.add, key) ? key : null);
+};
+const collOf = (el) => ui.coll[buildOf(el).id];
+INPUTS['coll-q'] = (el) => {
+  collOf(el).q = el.value;
+  render();
+};
+CHANGES['coll-sort'] = (el) => {
+  collOf(el).sort = el.value;
+  render();
+};
+ACTIONS['coll-all'] = (el) => {
+  collOf(el).all = Boolean(el.dataset.all);
+  render();
 };
 CHANGES['build-arc-have'] = (el) => {
   buildArcane(el).have = clampInt(el.value, 0, 999);

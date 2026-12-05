@@ -318,6 +318,13 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 .pips i.have { background: #6fd2ff; box-shadow: 0 0 4px #3ab6ff; }
 .pips i.want { background: transparent; box-shadow: inset 0 0 0 1px #6fd2ff; }
 
+/* The collection strip under the slots: two rows that scroll sideways, like the game's */
+.mod-strip { margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: rgba(0, 0, 0, 0.22); display: grid; gap: 8px; }
+.mod-strip.over { outline: 2px dashed var(--bad); outline-offset: 2px; }
+.strip-bar { margin: 0; }
+.seg { display: inline-flex; gap: 4px; }
+.strip { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: 190px; gap: 10px; overflow-x: auto; padding: 4px 2px 8px; scrollbar-color: var(--gold) transparent; }
+.strip .mod-card { cursor: grab; }
 .slot-editor { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
 .mod-coll { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 10px; }
 .coll-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
