@@ -288,30 +288,16 @@ button.badge { cursor: pointer; border: none; font: inherit; }
   .up-left { grid-column: 1 / -1; order: -1; }
 }
 
-/* The mod card: a metal frame in the rarity's colours (light, mid, dark) with cut corners and a crest,
-   the art inside, drain and polarity top right, rank pips under the frame. */
-.mod-card { --hi: #eef1f6; --mid: #a3acb9; --lo: #4f5866; position: relative; color: #fff; text-align: center; min-width: 0; }
-.mod-card.r-C { --hi: #f0b987; --mid: #a86e3e; --lo: #50301a; }
-.mod-card.r-U { --hi: #f6f8fc; --mid: #aab3bf; --lo: #4d5562; }
-.mod-card.r-R { --hi: #fde7a8; --mid: #cf9f45; --lo: #6c4c16; }
-.mod-card.r-L { --hi: #ffffff; --mid: #d7d3ee; --lo: #7a7598; }
-.mod-card.umbra { --hi: #f4f0ff; --mid: #8b84ad; --lo: #2b2740; }
+/* The mod card: DE's frame pieces (top bracket, bottom bar) over the art, drain and polarity top
+   right, rank pips under the card. */
+.mod-card { position: relative; color: #fff; text-align: center; min-width: 0; }
 .mod-card[draggable] { cursor: grab; }
-.mc-frame {
-  position: relative; aspect-ratio: var(--ar); padding: 2px;
-  background: linear-gradient(160deg, var(--hi), var(--mid) 30%, var(--lo) 52%, var(--mid) 78%, var(--hi));
-  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
-}
-.mod-card.r-L .mc-frame { box-shadow: 0 0 14px rgba(220, 215, 255, 0.35); }
-.mc-in {
-  position: relative; height: 100%; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(180deg, #1a1f2b, #0c0f15);
-  clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 11px), 0 11px);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.7), inset 0 -16px 22px -14px var(--mid);
-}
-.mc-crest { position: absolute; z-index: 3; top: 0; left: 50%; transform: translateX(-50%); width: 38%; height: 9px; background: linear-gradient(180deg, var(--hi), var(--mid)); clip-path: polygon(0 0, 100% 0, 86% 100%, 14% 100%); }
-.mc-crest::after { content: ''; position: absolute; left: 50%; top: 2px; width: 5px; height: 5px; transform: translateX(-50%) rotate(45deg); background: var(--lo); }
-.mod-card.missing .mc-frame { filter: grayscale(0.7) brightness(0.7) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6)); }
+.mc-frame { position: relative; aspect-ratio: var(--ar); filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6)); }
+.mc-top, .mc-bot { position: absolute; left: 0; width: 100%; height: auto; z-index: 2; pointer-events: none; user-select: none; }
+.mc-top { top: 0; }
+.mc-bot { bottom: 0; }
+.mc-in { position: absolute; inset: 5px 4% 7px; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(180deg, #1a1f2b, #0b0d12); border-radius: 3px; }
+.mod-card.missing .mc-top, .mod-card.missing .mc-bot { filter: grayscale(0.8) brightness(0.7); }
 .mod-card.missing .mod-art img { filter: grayscale(0.85) brightness(0.6); }
 .mod-art { pointer-events: none; }
 .mod-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; display: block; }
@@ -341,18 +327,21 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 /* Compact: the art fills the frame and the name sits in the middle */
 .cards-compact .mod-art { position: absolute; inset: 0; }
 .cards-compact .mod-art::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.55)); }
-.cards-compact .mc-body { position: relative; margin: auto; padding: 0 10px; }
-.cards-compact .mod-name { font-size: 16px; font-weight: 500; }
-.cards-compact .mod-flag { left: 50%; bottom: 8px; transform: translateX(-50%); }
+.cards-compact .mc-body { position: relative; margin: auto; padding: 16px 8px 0; }
+.cards-compact .mod-name { font-size: 15px; font-weight: 500; }
+.upgrade.cards-compact .mod-name { font-size: 13.5px; }
+.upgrade.cards-compact .mod-drain { font-size: 11.5px; line-height: 16px; top: 6px; }
+.cards-compact .mod-flag { left: 9%; top: 7px; }
 
 /* Full: art on top, then the name, the mod's text at its rank and its type, like the game's expanded card */
 .cards-full .mod-art { position: relative; flex: 0 0 50%; }
 .cards-full .mod-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, #141821 100%); }
-.cards-full .mc-body { flex: 1; min-height: 92px; display: flex; flex-direction: column; gap: 5px; padding: 4px 12px 12px; border-top: 1px solid var(--mid); }
+.cards-full .mc-body { flex: 1; min-height: 96px; display: flex; flex-direction: column; gap: 5px; padding: 4px 10px 24%; }
+.cards-full .mc-type { position: absolute; left: 0; right: 0; bottom: 5%; z-index: 3; }
 .cards-full .mod-name { font-size: 15px; margin-top: 2px; }
 .mc-text { font-size: 12px; line-height: 1.3; color: #d6dbe4; }
 .cards-full .mc-frame { aspect-ratio: auto; display: flex; }
-.cards-full .mc-in { height: auto; flex: 1; }
+.cards-full .mc-in { position: relative; inset: auto; margin: 5px 4% 7px; flex: 1; }
 .cards-full .mod-card { display: flex; flex-direction: column; }
 .cards-full .mod-card > .mc-frame { flex: 1; }
 .cards-full .mod-art { flex: 0 0 auto; aspect-ratio: 4 / 3; }

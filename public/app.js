@@ -1284,11 +1284,15 @@ const selected = (b) => (ui.buildSel?.id === b.id ? ui.buildSel.key : null);
 const pips = (have, target, max) =>
   max ? `<span class="pips">${Array.from({ length: max }, (_, i) => `<i class="${have != null && i < have ? 'have' : i < target ? 'want' : ''}"></i>`).join('')}</span>` : '';
 
-// Mod cards are drawn like the game's: a metal frame in the rarity's colour with cut corners and a
-// crest, the drain and polarity at the top right (green when the slot matches, red when not), and
-// the rank pips under the frame. Full cards (the default, like the game's expanded view) are tall,
-// with the art on top and the name, the mod's text at its rank and its type below. Compact cards
-// are the short collapsed ones. Only the art and polarity symbols are DE's, the frame is our CSS.
+// Mod cards are drawn like the game's: DE's frame pieces (top bracket with the rarity crest, bottom
+// bar) from public/img/frames, the committed exception of 2026-12-05 in CLAUDE.md, around the art,
+// the drain and polarity at the top right (green when the slot matches, red when not), and the
+// rank pips under the card. Full cards (the default, like the game's expanded view) are tall, with
+// the art on top and the name, the mod's text at its rank and its type below. Compact cards are
+// the short collapsed ones, where the two frame pieces meet.
+const FRAME_BY_RARITY = { C: 'bronze', U: 'silver', R: 'gold', L: 'legendary' };
+const frameOf = (name, info) =>
+  /^Galvanized /.test(name) ? 'galvanized' : /^Amalgam /.test(name) ? 'amalgam' : /^Peculiar /.test(name) ? 'peculiar' : FRAME_BY_RARITY[info.r] ?? 'silver';
 const cardsFull = () => state.settings.cards !== 'compact';
 const cardsCls = () => (cardsFull() ? 'cards-full' : 'cards-compact');
 // The text is stored at max rank. Mods scale linearly from rank 0, so a signed number at max rank
@@ -1310,9 +1314,11 @@ function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls 
   const drainTitle = cost == null ? 'Drain at this rank, before polarity' : cost < 0 ? `Capacity it adds${where}` : `Capacity it uses${where}`;
   const full = cardsFull();
   return `<div class="mod-card r-${info.r}${info.p === 'umbra' ? ' umbra' : ''}${have == null ? ' missing' : ''}${cls}" ${attrs} title="${esc(`${name}: ${RARITY_NAME[info.r]} ${info.t} mod, ${polLabel(info.p)}, max rank ${info.max}${have == null ? ', not owned' : `, your copy R${have}`}`)}">
-    <div class="mc-frame"><div class="mc-in">
+    <div class="mc-frame f-${frameOf(name, info)}">
+      <img class="mc-top" src="img/frames/${frameOf(name, info)}-top.png" alt="" draggable="false">
+      <img class="mc-bot" src="img/frames/${frameOf(name, info)}-bottom.png" alt="" draggable="false">
+      <div class="mc-in">
       <div class="mod-art">${artImg(info.i)}</div>
-      <span class="mc-crest"></span>
       <span class="mod-drain ${how}" title="${drainTitle}">${drain < 0 ? `+${-drain}` : drain}${polIcon(info.p)}</span>
       ${flag ? `<span class="mod-flag${have == null ? ' miss' : ''}">${flag}</span>` : ''}
       <div class="mc-body">
