@@ -237,61 +237,68 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 .sw-emerald { background: #3fae6a; }
 .sw-topaz { background: #d07a2f; }
 
-/* Builds: slots laid out like the game's upgrade screen, with cards drawn here (no DE art) */
-.modgrid { display: grid; gap: 8px; }
-.slot-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.slot-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.slot { min-height: 104px; cursor: pointer; }
-.slot.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 1px dashed var(--line); border-radius: 8px; background: transparent; color: var(--muted); font: inherit; padding: 6px; }
+/* Builds: slots laid out like the game's upgrade screen, frames and pips drawn here (only the art is DE's) */
+.modgrid { display: grid; gap: 10px; }
+.slot-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.slot-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.slot { cursor: pointer; }
+.slot.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 92px; border: 1px dashed var(--line); border-radius: 6px; background: rgba(255, 255, 255, 0.02); color: var(--muted); font: inherit; padding: 6px; }
 .slot.empty .plus { font-size: 20px; line-height: 1; }
 .slot.empty:hover { border-color: var(--gold); color: var(--text); }
-.slot.sel { outline: 2px solid var(--gold); outline-offset: 2px; }
-.slot.over { outline: 2px dashed var(--gold); outline-offset: 2px; }
+.slot.sel { outline: 2px solid var(--gold); outline-offset: 3px; }
+.slot.over { outline: 2px dashed var(--gold); outline-offset: 3px; }
 .slot-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
+.pol { font-size: 10px; letter-spacing: 0.05em; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); min-height: 15px; }
 .cap-box { display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px; text-align: center; }
 .cap-box b { font-size: 26px; line-height: 1.1; }
-.mod-card { display: flex; flex-direction: column; gap: 4px; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--line); border-top-width: 3px; background: var(--panel-2); color: var(--text); text-align: left; }
-.mod-card.r-C { border-color: #a8774a; }
-.mod-card.r-U { border-color: #aeb7c2; }
-.mod-card.r-R { border-color: #d9b56a; }
-.mod-card.r-L { border-color: #ece8ff; box-shadow: 0 0 10px rgba(236, 232, 255, 0.15); }
-.mod-card.missing { border-style: dashed; opacity: 0.7; }
+
+/* The mod card: wide frame in the rarity's colour, art behind, name centered, drain top right, pips at the bottom */
+.mod-card {
+  --frame: #8d96a3;
+  position: relative; overflow: hidden; height: 92px; border-radius: 6px; color: #fff;
+  border: 2px solid var(--frame);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 -18px 18px -12px var(--frame), 0 2px 6px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(180deg, #2a3142, #141821);
+  display: flex; align-items: center; justify-content: center; text-align: center;
+}
+.mod-card.r-C { --frame: #b9824f; }
+.mod-card.r-U { --frame: #c4ccd8; }
+.mod-card.r-R { --frame: #e0bd6c; }
+.mod-card.r-L { --frame: #f3f1ff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 -18px 18px -12px #b9b4ff, 0 0 12px rgba(220, 215, 255, 0.25); }
+.mod-card::before { content: ''; position: absolute; left: 50%; top: -1px; width: 34%; height: 4px; transform: translateX(-50%); background: var(--frame); clip-path: polygon(0 0, 100% 0, 88% 100%, 12% 100%); }
+.mod-card.missing { border-style: dashed; }
+.mod-card.missing .mod-art img { filter: grayscale(0.85) brightness(0.6); }
 .mod-card[draggable] { cursor: grab; }
-.mod-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
-.pol { font-size: 10px; letter-spacing: 0.05em; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); min-height: 15px; }
-.pol.match { color: var(--good); border-color: currentColor; }
-.pol.mismatch { color: var(--bad); border-color: currentColor; }
-.cost { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 13px; }
-.mod-name { font-weight: 600; font-size: 13px; line-height: 1.2; flex: 1; overflow-wrap: anywhere; }
-.pips { display: flex; gap: 2px; flex-wrap: wrap; }
-.pips i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
-.pips i.have { background: var(--gold); }
-.pips i.want { background: transparent; box-shadow: inset 0 0 0 1px var(--gold); }
-.mod-status { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
-.mod-status.gold { color: var(--gold); }
+.mod-art { position: absolute; inset: 0; pointer-events: none; }
+.mod-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; }
+.mod-art::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.55)); }
+.mod-name { position: relative; padding: 0 8px; font-size: 15px; font-weight: 500; line-height: 1.15; overflow-wrap: anywhere; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
+.mod-drain { position: absolute; top: 5px; right: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(8, 10, 14, 0.8); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 17px; }
+.mod-drain i { font-style: normal; font-size: 9px; font-weight: 600; letter-spacing: 0.04em; opacity: 0.85; }
+.mod-drain.match { color: #7cf08f; border-color: rgba(124, 240, 143, 0.5); }
+.mod-drain.mismatch { color: #ff6f6f; border-color: rgba(255, 111, 111, 0.5); }
+.mod-flag { position: absolute; left: 50%; bottom: 13px; transform: translateX(-50%); padding: 0 6px; border-radius: 3px; background: rgba(217, 181, 106, 0.9); color: #14161c; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; line-height: 15px; white-space: nowrap; }
+.mod-flag.miss { background: rgba(239, 122, 122, 0.92); }
+.mod-card .pips { position: absolute; left: 0; right: 0; bottom: 4px; justify-content: center; }
+.pips { display: flex; gap: 3px; }
+.pips i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.18); }
+.pips i.have { background: #6fd2ff; box-shadow: 0 0 4px #3ab6ff; }
+.pips i.want { background: transparent; box-shadow: inset 0 0 0 1px #6fd2ff; }
+
 .slot-editor { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
-.mod-coll { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
-.mod-coll .mod-card { min-height: 130px; }
+.mod-coll { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 10px; }
+.coll-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mod-uses { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mod-ctl input[type='number'] { width: 58px; }
 @media (max-width: 640px) {
   .slot-grid { grid-template-columns: repeat(2, 1fr); }
   .slot-top { grid-template-columns: repeat(2, 1fr); }
   .slot-top .cap-box { grid-column: 1 / -1; order: -1; }
+  .mod-name { font-size: 13px; }
 }
 
 /* Images from DE's Public Export */
-.mod-card { position: relative; overflow: hidden; }
-.mod-art { position: absolute; inset: 0 0 auto 0; height: 72px; pointer-events: none; }
-.mod-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; opacity: 0.9; }
-.mod-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 30%, var(--panel-2) 98%); }
-.mod-card > :not(.mod-art) { position: relative; }
-.mod-card .mod-name { margin-top: 32px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
-.mod-card.missing .mod-art img { filter: grayscale(0.6); }
 img.thumb { width: 36px; height: 36px; object-fit: cover; border-radius: 6px; flex: none; }
 img.item-icon { width: 56px; height: 56px; object-fit: contain; flex: none; }
-.slot { min-height: 118px; }
-.mod-top .pol, .mod-top .cost { background: rgba(10, 12, 16, 0.75); }
-.mod-top .cost { padding: 0 5px; border-radius: 4px; }
 .card header .grow { flex: 1; min-width: 0; }
 img.res-icon { object-fit: contain; background: rgba(255, 255, 255, 0.04); }

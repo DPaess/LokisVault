@@ -1262,20 +1262,21 @@ const selected = (b) => (ui.buildSel?.id === b.id ? ui.buildSel.key : null);
 const pips = (have, target, max) =>
   max ? `<span class="pips">${Array.from({ length: max }, (_, i) => `<i class="${have != null && i < have ? 'have' : i < target ? 'want' : ''}"></i>`).join('')}</span>` : '';
 
-function modCard(name, { have, target, cost = null, pol = null, extra = '', attrs = '', cls = '' }) {
+// A mod drawn like the game's collapsed card: art filling a wide frame in the rarity's colour, the
+// name over it, drain and polarity in the top corner (green when the slot matches, red when not)
+// and rank pips along the bottom edge. The frame and pips are our own CSS, only the art is DE's.
+function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls = '' }) {
   const info = MODS.mods[name];
-  const how = pol == null ? null : slotMatch(info.p, pol);
-  const status = have == null ? 'Find' : target != null && have < target ? `Rank up R${have}→${target}` : `R${have}`;
-  return `<div class="mod-card r-${info.r}${have == null ? ' missing' : ''}${cls}" ${attrs} title="${esc(`${name}: ${RARITY_NAME[info.r]} ${info.t} mod, ${polLabel(info.p)}, max rank ${info.max}`)}">
+  const how = pol == null ? 'none' : slotMatch(info.p, pol);
+  const flag = have == null ? 'Find' : target != null && have < target ? `R${have}→${target}` : '';
+  const drain = cost == null ? Math.abs(info.dr) + (target ?? have ?? info.max) : cost;
+  const drainTitle = cost == null ? 'Drain at this rank, before polarity' : cost < 0 ? `Capacity it adds${how === 'match' ? ', slot matches' : how === 'mismatch' ? ', slot does not match' : ''}` : `Capacity it uses${how === 'match' ? ', slot matches' : how === 'mismatch' ? ', slot does not match' : ''}`;
+  return `<div class="mod-card r-${info.r}${have == null ? ' missing' : ''}${cls}" ${attrs} title="${esc(`${name}: ${RARITY_NAME[info.r]} ${info.t} mod, ${polLabel(info.p)}, max rank ${info.max}${have == null ? ', not owned' : `, your copy R${have}`}`)}">
     <div class="mod-art">${artImg(info.i)}</div>
-    <div class="mod-top">
-      ${pol != null ? `<span class="pol ${how}" title="Slot polarity ${polLabel(pol)}${how === 'match' ? ', matches' : how === 'mismatch' ? ', does not match' : ''}">${POL_CODE[pol] ?? '–'}</span>` : `<span class="pol">${POL_CODE[info.p] ?? '–'}</span>`}
-      ${cost != null ? `<span class="cost${cost < 0 ? ' ok' : ''}" title="${cost < 0 ? 'Capacity it adds' : 'Capacity it uses'}">${cost < 0 ? `+${-cost}` : cost}</span>` : ''}
-    </div>
+    <span class="mod-drain ${how}" title="${drainTitle}">${drain < 0 ? `+${-drain}` : drain}<i>${POL_CODE[info.p] ?? ''}</i></span>
     <div class="mod-name">${esc(name)}</div>
+    ${flag ? `<span class="mod-flag${have == null ? ' miss' : ''}">${flag}</span>` : ''}
     ${pips(have, target ?? 0, info.max)}
-    <div class="mod-status ${have == null ? 'miss' : target != null && have < target ? 'gold' : 'ok'}">${status}</div>
-    ${extra}
   </div>`;
 }
 
@@ -1509,10 +1510,8 @@ function modsCollection() {
               const info = MODS.mods[n];
               const have = modRank(n);
               const uses = need.get(n);
-              return modCard(n, {
-                have,
-                target: uses?.rank ?? null,
-                extra: `${uses ? `<div class="small muted mod-uses" title="${esc(uses.builds.join(', '))}">★ ${esc(uses.builds.join(', '))}</div>` : ''}
+              return `<div class="coll-item">${modCard(n, { have, target: uses?.rank ?? null })}
+                  ${uses ? `<div class="small muted mod-uses" title="${esc(uses.builds.join(', '))}">★ ${esc(uses.builds.join(', '))}</div>` : ''}
                   <div class="row mod-ctl">
                     ${
                       have == null
@@ -1521,8 +1520,8 @@ function modsCollection() {
                            ${have < info.max ? `<button class="small" data-action="mod-max" data-name="${esc(n)}" title="Set to max rank">Max</button>` : ''}
                            <button class="small ghost danger" data-action="mod-forget" data-name="${esc(n)}" title="I do not have it">✕</button>`
                     }
-                  </div>`,
-              });
+                  </div>
+                </div>`;
             })
             .join('')}</div>${pg.more}`
         : `<div class="empty">${owned ? 'No mod matches these filters.' : 'No mods yet. Add the ones you own above, or set their rank inside a build.'}</div>`
