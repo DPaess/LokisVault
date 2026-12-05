@@ -3,7 +3,9 @@
 // content.warframe.com in the browser. If DE's export cannot be read, the previous paths are kept.
 //   mods:    name -> { t: type, c: compatible with, r: rarity, max: max rank, p: polarity,
 //                      dr: base drain (negative for auras and stances, which add capacity), x: fits the
-//                      exilus slot, e: effects at max rank, w: wiki page, d: best drop sources }
+//                      exilus slot, e: effects at max rank, s: the mod's text at max rank (one
+//                      line each, the site scales the signed numbers to the rank), w: wiki page,
+//                      d: best drop sources }
 //   arcanes: name -> { t: type, max: max rank, w, d }
 //   every mod, arcane and item also has i: its image path under PublicExport (or null)
 //   img:     { sets: prime set -> image path, resources: resource -> image path } for the Wishlist
@@ -120,6 +122,13 @@ function effects(item) {
   return out;
 }
 
+// The card text at max rank, as the game shows it on the full card: tags removed, one line each.
+const modText = (item) =>
+  (item.levelStats?.at(-1)?.stats ?? [])
+    .flatMap((entry) => entry.replace(/<[^>]+>/g, '').split(/\\n|\n/))
+    .map((l) => l.trim())
+    .filter(Boolean);
+
 // Several records share a name: starter and hidden variants live under Beginner, Intermediate and
 // Expert folders (an "Expert" Point Strike has +275% at rank 10, the real one +150% at rank 5).
 // Keep the regular one: tradable, outside those folders, then the highest rank.
@@ -161,6 +170,7 @@ async function main() {
       dr: m.baseDrain ?? 0,
       x: Boolean(m.isUtility || m.isExilus),
       e: effects(m),
+      s: modText(m),
       i: img('mods', m),
       w: m.wikiaUrl ?? null,
       d: bestDrops(m),
