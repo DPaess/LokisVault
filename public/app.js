@@ -127,6 +127,8 @@ function sanitize(raw) {
   for (const [id, v] of Object.entries(raw.mastered ?? {})) if (v) s.mastered[id] = true;
   const ratio = Number(raw.settings?.ducatRatio);
   if (ratio > 0) s.settings.ducatRatio = ratio;
+  const below = Number(raw.settings?.dissolveBelow);
+  if (below > 0) s.settings.dissolveBelow = below; // mods priced under this many plat: dissolve
   if (raw.settings?.cards === 'compact') s.settings.cards = 'compact'; // mod cards: full (default) or compact
   s.savedAt = Number(raw.savedAt) > 0 ? Number(raw.savedAt) : 0;
   return s;
@@ -2633,10 +2635,15 @@ VIEWS.trade = () => {
     ${MODS ? modSellPanel() : ''}`;
 };
 
-// ---- Mods you could sell ----------------------------------------------------------
+// ---- Mods to sell or dissolve ------------------------------------------------------
 // Spare copies (beyond the one you use) sell at the unranked price. Your one copy of a mod that no
 // build uses is listed too, priced at its rank: maxed at the max rank price, anything else at the
 // unranked one (the market has few orders in between). Sorted by price, highest first.
+// Verdict, like ducats for parts: a mod that sells for less than settings.dissolveBelow plat (or has
+// no live orders) is not worth a trade, so dissolve it for Endo, otherwise sell it.
+const DISSOLVE_BELOW = 5;
+const dissolveBelow = () => state.settings.dissolveBelow ?? DISSOLVE_BELOW;
+const modVerdict = (r) => ((r.sell ?? r.buy ?? 0) < dissolveBelow() ? 'dissolve' : 'sell');
 const modPrice = (p, rank) => {
   const at = rank > 0 && rank >= p.max && p.top ? p.top : p.r0;
   return { sell: at?.sell ?? at?.sellMed ?? null, buy: at?.buy ?? null, maxed: at === p.top && rank > 0 };
@@ -2653,20 +2660,24 @@ function modSellRows() {
     if (rank != null && !used.has(name))
       rows.push({ name, kind: 'copy', n: 1, rank, ...modPrice(p, rank), what: `Your R${rank} copy, in no build` });
   }
-  return rows.filter((r) => r.sell != null || r.buy != null);
+  for (const r of rows) r.verdict = modVerdict(r);
+  return rows;
 }
 function modSellPanel() {
-  const f = (ui.modsell ??= { min: 0, kind: '' });
+  const f = (ui.modsell ??= { min: 0, kind: '', verdict: '' });
   const all = modSellRows();
   const rows = all
-    .filter((r) => (r.sell ?? r.buy ?? 0) >= f.min && (!f.kind || r.kind === f.kind))
+    .filter((r) => (r.sell ?? r.buy ?? 0) >= f.min && (!f.kind || r.kind === f.kind) && (!f.verdict || r.verdict === f.verdict))
     .sort((a, b) => (b.sell ?? b.buy ?? 0) - (a.sell ?? a.buy ?? 0) || a.name.localeCompare(b.name));
   const pg = page('modsell', rows, f);
   const opt = (v, l, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${l}</option>`;
   const owned = Object.keys(state.mods).length + Object.keys(state.modSpares).length;
   return `<div class="panel" style="margin-top:14px">
-    <h3>Mods you could sell</h3>
+    <h3>Mods to sell or dissolve</h3>
     <p class="small muted">Spare copies sell unranked. Your only copy of a mod is listed when no build uses it, priced at its rank (maxed or unranked). Lowest sell order from a player online or in game, mod prices from ${MODPRICES_AT ? new Date(MODPRICES_AT).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'never'}. Set spares in My mods (Builds tab).</p>
+    <label class="row" style="margin:8px 0">Dissolve for Endo when a mod sells for less than
+      <input type="number" min="1" step="1" value="${dissolveBelow()}" data-change="dissolve-below" data-focus="dissolve-below" aria-label="Dissolve below this many plat"> plat</label>
+    <p class="small muted" style="margin:0 0 8px">Below that a trade is not worth your time, and mods with no live orders cannot be sold, so they go to Dissolve. Raise the number to dissolve more.</p>
     ${
       !Object.keys(MODPRICES).length
         ? '<div class="empty">No mod prices yet. They refresh once a day.</div>'
@@ -2674,13 +2685,14 @@ function modSellPanel() {
           ? '<div class="empty">No mods yet. Add yours in Builds, My mods.</div>'
           : `<div class="toolbar">
                <label class="field">Show<select data-change="modsell-filter" data-key="kind">${opt('', 'Spares and unused copies', f.kind)}${opt('spare', 'Only spares', f.kind)}${opt('copy', 'Only unused copies', f.kind)}</select></label>
+               <label class="field">Verdict<select data-change="modsell-filter" data-key="verdict">${opt('', 'Sell and dissolve', f.verdict)}${opt('sell', 'Sell', f.verdict)}${opt('dissolve', 'Dissolve', f.verdict)}</select></label>
                <label class="field">Price<select data-change="modsell-filter" data-key="min">${[0, 5, 10, 20, 50].map((v) => opt(v, v ? `${v}p and up` : 'Any', f.min)).join('')}</select></label>
-               <span class="muted small">${rows.length} of ${all.length} shown · ${fmtP(sum(rows.map((r) => (r.sell ?? 0) * r.n)))} at the lowest sell prices</span>
+               <span class="muted small">${rows.length} of ${all.length} shown · sell ${fmtP(sum(rows.filter((r) => r.verdict === 'sell').map((r) => (r.sell ?? 0) * r.n)))} at the lowest sell prices · dissolve ${sum(rows.filter((r) => r.verdict === 'dissolve').map((r) => r.n)).toLocaleString('en')} copies</span>
              </div>
              ${
                rows.length
                  ? `<div class="table-wrap"><table>
-                     <thead><tr><th>Mod</th><th>What</th><th class="num">Price</th><th class="num">Instant sell</th><th class="num">Total</th><th></th></tr></thead>
+                     <thead><tr><th>Mod</th><th>What</th><th class="num">Price</th><th class="num">Instant sell</th><th class="num">Total</th><th>Verdict</th><th></th></tr></thead>
                      <tbody>${pg.items
                        .map((r) => {
                          const p = MODPRICES[r.name];
@@ -2690,7 +2702,8 @@ function modSellPanel() {
                            <td class="num">${fmtP(r.sell)}</td>
                            <td class="num">${fmtP(r.buy)}</td>
                            <td class="num">${fmtP(r.sell == null ? null : r.sell * r.n)}</td>
-                           <td class="row-actions"><button class="small" data-action="mod-sold" data-name="${esc(r.name)}" data-kind="${r.kind}" title="${r.kind === 'spare' ? 'Take one spare copy out' : 'Take this copy out of your mods'}">Sold</button></td>
+                           <td><span class="verdict ${r.verdict}">${r.verdict === 'sell' ? 'Sell' : 'Dissolve'}</span></td>
+                           <td class="row-actions"><button class="small" data-action="mod-sold" data-name="${esc(r.name)}" data-kind="${r.kind}" title="${r.kind === 'spare' ? 'Take one spare copy out' : 'Take this copy out of your mods'}">${r.verdict === 'sell' ? 'Sold' : 'Dissolved'}</button></td>
                          </tr>`;
                        })
                        .join('')}</tbody>
@@ -2712,7 +2725,7 @@ ACTIONS['mod-sold'] = (el) => {
     if (n > 0) state.modSpares[name] = n;
     else delete state.modSpares[name];
   } else delete state.mods[name];
-  save(`Sold ${name}`, true);
+  save(`${el.textContent.trim()} ${name}`, true);
   render();
 };
 
@@ -2735,6 +2748,12 @@ INPUTS['trade-q'] = (el) => {
 };
 CHANGES['trade-filter'] = (el) => {
   ui.trade[el.dataset.key] = el.value;
+  render();
+};
+CHANGES['dissolve-below'] = (el) => {
+  const v = Number(el.value);
+  if (v > 0) state.settings.dissolveBelow = v;
+  save('Threshold saved');
   render();
 };
 CHANGES.ratio = (el) => {

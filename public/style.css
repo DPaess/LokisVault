@@ -140,6 +140,7 @@ tr.dim td { opacity: 0.55; }
 .verdict.sell { color: var(--good); }
 .verdict.ducat { color: var(--gold); }
 .verdict.hold { color: var(--muted); }
+.verdict.dissolve { color: #7cc4ff; }
 
 .rewards { display: grid; gap: 4px; margin-top: 10px; }
 .reward { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 6px; background: var(--panel-2); font-size: 13px; }
