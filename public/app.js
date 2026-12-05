@@ -1265,8 +1265,11 @@ const imgUrl = (path) => (path && MODS?.imageBase ? MODS.imageBase + path : null
 const artImg = (path, cls = '') =>
   imgUrl(path) ? `<img class="${cls}" src="${esc(imgUrl(path))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
 
-// Polarities are shown as short codes, not DE's icons.
+// Polarity symbols are DE's, from public/img/polarity (the one committed exception, Danilo's call on
+// 2026-12-04, see CLAUDE.md). They are drawn as a CSS mask, so they take the colour of the text
+// around them: green in a matching slot, red in a mismatched one. The short code is the fallback.
 const POL_CODE = { madurai: 'MAD', vazarin: 'VAZ', naramon: 'NAR', zenurik: 'ZEN', unairu: 'UNA', penjaga: 'PEN', umbra: 'UMB', universal: 'ANY' };
+const polIcon = (p) => (POL_CODE[p] ? `<i class="pol-ico p-${p}" role="img" aria-label="${polLabel(p)}" title="${polLabel(p)}"></i>` : '');
 const RARITY_NAME = { C: 'Common', U: 'Uncommon', R: 'Rare', L: 'Legendary' };
 const selected = (b) => (ui.buildSel?.id === b.id ? ui.buildSel.key : null);
 
@@ -1285,7 +1288,7 @@ function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls 
   const drainTitle = cost == null ? 'Drain at this rank, before polarity' : cost < 0 ? `Capacity it adds${how === 'match' ? ', slot matches' : how === 'mismatch' ? ', slot does not match' : ''}` : `Capacity it uses${how === 'match' ? ', slot matches' : how === 'mismatch' ? ', slot does not match' : ''}`;
   return `<div class="mod-card r-${info.r}${have == null ? ' missing' : ''}${cls}" ${attrs} title="${esc(`${name}: ${RARITY_NAME[info.r]} ${info.t} mod, ${polLabel(info.p)}, max rank ${info.max}${have == null ? ', not owned' : `, your copy R${have}`}`)}">
     <div class="mod-art">${artImg(info.i)}</div>
-    <span class="mod-drain ${how}" title="${drainTitle}">${drain < 0 ? `+${-drain}` : drain}<i>${POL_CODE[info.p] ?? ''}</i></span>
+    <span class="mod-drain ${how}" title="${drainTitle}">${drain < 0 ? `+${-drain}` : drain}${polIcon(info.p)}</span>
     <div class="mod-name">${esc(name)}</div>
     ${flag ? `<span class="mod-flag${have == null ? ' miss' : ''}">${flag}</span>` : ''}
     ${pips(have, target ?? 0, info.max)}
@@ -1298,7 +1301,7 @@ function slotHtml(b, key) {
   const sel = selected(b) === key ? ' sel' : '';
   if (!m)
     return `<button type="button" class="slot empty${sel}" data-action="build-select" data-key="${key}" data-slot-drop="${key}" aria-label="${esc(slotName(b, key))}, empty">
-      ${pol ? `<span class="pol">${POL_CODE[pol]}</span>` : ''}<span class="slot-label">${esc(slotName(b, key))}</span><span class="plus">+</span>
+      ${pol ? `<span class="slot-pol">${polIcon(pol)}</span>` : ''}<span class="slot-label">${esc(slotName(b, key))}</span><span class="plus">+</span>
     </button>`;
   return modCard(m.name, {
     have: modRank(m.name),

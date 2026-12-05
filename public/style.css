@@ -307,7 +307,17 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 .mod-art::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.55)); }
 .mod-name { position: relative; padding: 0 8px; font-size: 15px; font-weight: 500; line-height: 1.15; overflow-wrap: anywhere; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
 .mod-drain { position: absolute; top: 5px; right: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(8, 10, 14, 0.8); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 17px; }
-.mod-drain i { font-style: normal; font-size: 9px; font-weight: 600; letter-spacing: 0.04em; opacity: 0.85; }
+.pol-ico { display: inline-block; width: 1em; height: 1em; flex: none; background: currentColor; -webkit-mask: var(--pol) center / contain no-repeat; mask: var(--pol) center / contain no-repeat; }
+.p-madurai { --pol: url(img/polarity/madurai.svg); }
+.p-vazarin { --pol: url(img/polarity/vazarin.svg); }
+.p-naramon { --pol: url(img/polarity/naramon.svg); }
+.p-zenurik { --pol: url(img/polarity/zenurik.svg); }
+.p-unairu { --pol: url(img/polarity/unairu.svg); }
+.p-penjaga { --pol: url(img/polarity/penjaga.svg); }
+.p-umbra { --pol: url(img/polarity/umbra.svg); }
+.p-universal { --pol: url(img/polarity/universal.png); }
+.mod-drain .pol-ico { font-size: 13px; }
+.slot-pol { font-size: 22px; line-height: 1; color: var(--text); opacity: 0.7; }
 .mod-drain.match { color: #7cf08f; border-color: rgba(124, 240, 143, 0.5); }
 .mod-drain.mismatch { color: #ff6f6f; border-color: rgba(255, 111, 111, 0.5); }
 .mod-flag { position: absolute; left: 50%; bottom: 13px; transform: translateX(-50%); padding: 0 6px; border-radius: 3px; background: rgba(217, 181, 106, 0.9); color: #14161c; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; line-height: 15px; white-space: nowrap; }
