@@ -242,6 +242,67 @@ const head = (title, text) => `<div class="head"><div><h2>${esc(title)}</h2>${te
 const stat = (label, value, sub = '', extra = '') =>
   `<div class="stat"><div class="label">${esc(label)}</div><div class="value">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ''}${extra}</div>`;
 
+// ---- Home ------------------------------------------------------------------------
+// A setup guide for newcomers. Each step is ticked from the vault itself, so a returning player sees
+// what is done and what is left, and the first open step is the one to do next.
+function homeSteps() {
+  const n = (o) => Object.keys(o ?? {}).length;
+  const relics = sum(Object.values(state.relics).map((r) => sum(Object.values(r))));
+  const parts = sum(Object.values(state.parts));
+  const mastered = n(state.mastered);
+  const mods = n(state.mods);
+  const synced = !!readJson(SYNC_KEY)?.token;
+  return [
+    { tab: 'relics', title: 'Add your relics', done: relics > 0, have: `${fmtNum(relics)} relics`,
+      how: 'Take screenshots of the Void Relics screen (one per era tab) and drop them in <a href="#data">Data</a>, or type them in the Relics tab. Refinement counts too (Intact to Radiant).' },
+    { tab: 'parts', title: 'Add your prime parts', done: parts > 0, have: `${fmtNum(parts)} parts`,
+      how: 'Screenshot Inventory → Prime Parts and drop the images in <a href="#data">Data</a>, or add them by hand in Prime parts.' },
+    { tab: 'wishlist', title: 'Pick the prime sets you want', done: state.wishlist.length > 0, have: `${state.wishlist.length} sets`,
+      how: 'Add sets to the Wishlist. Every missing part then shows which of your relics drop it and which relics you can farm today.' },
+    { tab: 'resources', title: 'Add your resources', done: n(state.resources) > 0, have: `${n(state.resources)} resources`,
+      how: 'Screenshot Inventory → Resources for <a href="#data">Data</a>. Only the resources your wishlist uses are kept, and Missions uses them to tell you where to farm.' },
+    { tab: 'mastery', title: 'Mark what you have mastered', done: mastered > 0, have: `${fmtNum(mastered)} items`,
+      how: 'Screenshot Profile → Equipment (MAX RANK tiles count) for <a href="#data">Data</a>, or use the bulk buttons in Mastery for a quick first fill.' },
+    { tab: 'builds', title: 'Add your mods and plan builds', done: mods > 0 || state.builds.length > 0, have: `${fmtNum(mods)} mods, ${state.builds.length} builds`,
+      how: 'In Builds → My mods, paste a list like <code>Serration R10</code> or <code>Vitality x3</code>. Then plan a build for a frame or weapon and see the Endo, Forma and mods still missing.' },
+    { tab: 'data', title: 'Keep a backup', done: synced, have: 'sync on',
+      how: 'Everything lives in this browser only. Export a JSON backup in <a href="#data">Data</a> now and then, or turn on sync to keep it in a secret Gist on your own GitHub account.' },
+  ];
+}
+
+VIEWS.home = () => {
+  const steps = homeSteps();
+  const done = steps.filter((x) => x.done).length;
+  const next = steps.find((x) => !x.done);
+  const fresh = done === 0;
+  const daily = [
+    ['missions', 'Missions', 'where to farm today: resources you are short of, relics for missing parts and the live Void Fissures'],
+    ['relics', 'Relics', 'which relics to crack, by expected value and wanted parts'],
+    ['trade', 'Spares', 'what to sell for platinum, trade to Baro for ducats or dissolve for Endo'],
+    ['builds', 'Builds', 'the next mod to rank or find for the build you are working on'],
+  ];
+  return `
+    ${head(fresh ? 'Welcome to the vault' : 'Welcome back', fresh
+      ? 'Loki\'s Vault plans your prime sets, relics, mastery, builds and trades from what you own. Nothing reads the game, you fill it in once (screenshots make it quick) and keep it up to date. Follow the steps below in order, each one ticks itself once it has data.'
+      : `${done} of ${steps.length} setup steps done.${next ? ` Next: <a href="#${next.tab}">${esc(next.title.toLowerCase())}</a>.` : ' Your vault is fully set up.'}`)}
+    <div class="panel">
+      <h3 style="margin-top:0">Set up</h3>
+      <div class="bar" style="margin-bottom:12px"><span style="width:${(done / steps.length) * 100}%"></span></div>
+      <ol class="steps">
+        ${steps.map((x) => `<li class="${x.done ? 'done' : x === next ? 'next' : ''}">
+          <div class="step-head"><span class="step-mark" aria-hidden="true">${x.done ? '✓' : ''}</span>
+            <a href="#${x.tab}"><b>${esc(x.title)}</b></a>
+            ${x.done ? `<span class="badge farm">${esc(x.have)}</span>` : x === next ? '<span class="badge gold">next</span>' : ''}</div>
+          <p class="small muted">${x.how}</p></li>`).join('')}
+      </ol>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:0">Every session</h3>
+      <ul class="daily">${daily.map(([t, name, what]) => `<li><a href="#${t}"><b>${name}</b></a>: ${what}</li>`).join('')}</ul>
+      <p class="small muted" style="margin-bottom:0">After a play session, update what changed: relics opened, parts and mods you got, sets you built (Mark as built in the Wishlist uses up their parts). Market prices refresh once a day by themselves.</p>
+    </div>`;
+};
+
 // Long pages render a first batch and grow on demand, instead of drawing hundreds of rows at once.
 // The count resets whenever that page's filters change (filters is any JSON-able value).
 const PAGE_SIZE = { relics: 24, parts: 50, wishlist: 12, mastery: 60, trade: 50, missions: 40, mods: 60, modsell: 50 };
@@ -1721,7 +1782,7 @@ function modsCollection() {
                         ? `<button class="small" data-action="mod-got" data-name="${esc(n)}">I have it</button>${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where ↗</a>` : ''}`
                         : `<input type="number" min="0" max="${info.max}" step="1" value="${have}" data-change="mod-have" data-name="${esc(n)}" data-focus="coll:${esc(n)}" aria-label="Rank of your ${esc(n)}">
                            ${have < info.max ? `<button class="small" data-action="mod-max" data-name="${esc(n)}" title="Set to max rank">Max</button>` : ''}
-                           <label class="row small" title="Extra copies beyond the one you use, unranked. They show in Sell or ducat.">+<input type="number" min="0" step="1" value="${state.modSpares[n] ?? 0}" data-change="mod-spare" data-name="${esc(n)}" data-focus="spare:${esc(n)}" aria-label="Spare copies of ${esc(n)}">spare</label>
+                           <label class="row small" title="Extra copies beyond the one you use, unranked. They show in Spares.">+<input type="number" min="0" step="1" value="${state.modSpares[n] ?? 0}" data-change="mod-spare" data-name="${esc(n)}" data-focus="spare:${esc(n)}" aria-label="Spare copies of ${esc(n)}">spare</label>
                            <button class="small ghost danger" data-action="mod-forget" data-name="${esc(n)}" title="I do not have it">✕</button>`
                     }
                   </div>
@@ -2521,7 +2582,7 @@ ACTIONS['mastery-bulk'] = (el) => {
   render();
 };
 
-// ---- Sell or ducat ---------------------------------------------------------------
+// ---- Spares (sell or ducat) ---------------------------------------------------------------
 
 function verdictFor(part) {
   const price = priceOf(part);
@@ -2580,7 +2641,7 @@ VIEWS.trade = () => {
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
 
   return `
-    ${head('Sell or ducat', 'Spare parts are the ones you own beyond what your wishlist needs. Prices are the lowest sell order from a player online or in game on warframe.market, at the time of the last refresh.')}
+    ${head('Spares: sell, ducats or Endo', 'Spare parts are the ones you own beyond what your wishlist needs. Prices are the lowest sell order from a player online or in game on warframe.market, at the time of the last refresh.')}
     ${pricePanel()}
     <div class="panel" style="margin-bottom:14px">
       <label class="row">Trade for ducats when one plat is worth at least
@@ -3624,7 +3685,10 @@ FORMS['prices-token'] = (form, fd) => {
 
 const currentTab = () => {
   const t = location.hash.slice(1);
-  return VIEWS[t] ? t : 'wishlist';
+  if (VIEWS[t]) return t;
+  // A new visitor starts on Home, a returning one on the Wishlist as before.
+  const empty = !Object.keys(state.relics).length && !Object.keys(state.parts).length && !state.wishlist.length && !Object.keys(state.mastered).length && !Object.keys(state.mods).length && !state.builds.length;
+  return empty ? 'home' : 'wishlist';
 };
 
 // Re-rendering replaces the DOM, so remember which field had focus (by data-focus) and restore it.

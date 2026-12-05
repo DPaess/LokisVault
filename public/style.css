@@ -395,3 +395,15 @@ img.thumb { width: 36px; height: 36px; object-fit: cover; border-radius: 6px; fl
 img.item-icon { width: 56px; height: 56px; object-fit: contain; flex: none; }
 .card header .grow { flex: 1; min-width: 0; }
 img.res-icon { object-fit: contain; background: rgba(255, 255, 255, 0.04); }
+
+/* Home: setup steps ticked from the vault */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.steps li { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.steps li.next { border-color: rgba(217, 181, 106, 0.55); background: var(--gold-soft); }
+.steps li.done { opacity: 0.8; }
+.steps p { margin: 4px 0 0 30px; }
+.step-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.step-mark { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); font-size: 12px; color: var(--good); flex: none; }
+.steps li.done .step-mark { border-color: rgba(111, 211, 154, 0.6); }
+.daily { margin: 0 0 10px; padding-left: 20px; line-height: 1.7; }
+.steps li.next .step-mark { border-color: var(--gold); }
