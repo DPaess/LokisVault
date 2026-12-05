@@ -121,6 +121,7 @@ function sanitize(raw) {
   for (const [id, v] of Object.entries(raw.mastered ?? {})) if (v) s.mastered[id] = true;
   const ratio = Number(raw.settings?.ducatRatio);
   if (ratio > 0) s.settings.ducatRatio = ratio;
+  if (raw.settings?.cards === 'compact') s.settings.cards = 'compact'; // mod cards: full (default) or compact
   s.savedAt = Number(raw.savedAt) > 0 ? Number(raw.savedAt) : 0;
   return s;
 }
@@ -1277,20 +1278,42 @@ const selected = (b) => (ui.buildSel?.id === b.id ? ui.buildSel.key : null);
 const pips = (have, target, max) =>
   max ? `<span class="pips">${Array.from({ length: max }, (_, i) => `<i class="${have != null && i < have ? 'have' : i < target ? 'want' : ''}"></i>`).join('')}</span>` : '';
 
-// A mod drawn like the game's collapsed card: art filling a wide frame in the rarity's colour, the
-// name over it, drain and polarity in the top corner (green when the slot matches, red when not)
-// and rank pips along the bottom edge. The frame and pips are our own CSS, only the art is DE's.
+// Mod cards are drawn like the game's: a metal frame in the rarity's colour with cut corners and a
+// crest, the drain and polarity at the top right (green when the slot matches, red when not), and
+// the rank pips under the frame. Full cards (the default, like the game's expanded view) are tall,
+// with the art on top and the name, the mod's text at its rank and its type below. Compact cards
+// are the short collapsed ones. Only the art and polarity symbols are DE's, the frame is our CSS.
+const cardsFull = () => state.settings.cards !== 'compact';
+const cardsCls = () => (cardsFull() ? 'cards-full' : 'cards-compact');
+// The text is stored at max rank. Mods scale linearly from rank 0, so a signed number at max rank
+// becomes value × (rank + 1) / (max + 1). Unsigned numbers (20s, 5x) do not change with rank.
+function modLines(info, rank) {
+  const f = (rank + 1) / (info.max + 1);
+  return (info.s ?? []).map((line) =>
+    line.replace(/([+-])(\d+(?:\.\d+)?)/g, (_, sign, v) => `${sign}${+(Number(v) * f).toFixed(Number(v) * f < 10 ? 1 : 0)}`),
+  );
+}
+
 function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls = '' }) {
   const info = MODS.mods[name];
   const how = pol == null ? 'none' : slotMatch(info.p, pol);
   const flag = have == null ? 'Find' : target != null && have < target ? `R${have}→${target}` : '';
-  const drain = cost == null ? Math.abs(info.dr) + (target ?? have ?? info.max) : cost;
-  const drainTitle = cost == null ? 'Drain at this rank, before polarity' : cost < 0 ? `Capacity it adds${how === 'match' ? ', slot matches' : how === 'mismatch' ? ', slot does not match' : ''}` : `Capacity it uses${how === 'match' ? ', slot matches' : how === 'mismatch' ? ', slot does not match' : ''}`;
-  return `<div class="mod-card r-${info.r}${have == null ? ' missing' : ''}${cls}" ${attrs} title="${esc(`${name}: ${RARITY_NAME[info.r]} ${info.t} mod, ${polLabel(info.p)}, max rank ${info.max}${have == null ? ', not owned' : `, your copy R${have}`}`)}">
-    <div class="mod-art">${artImg(info.i)}</div>
-    <span class="mod-drain ${how}" title="${drainTitle}">${drain < 0 ? `+${-drain}` : drain}${polIcon(info.p)}</span>
-    <div class="mod-name">${esc(name)}</div>
-    ${flag ? `<span class="mod-flag${have == null ? ' miss' : ''}">${flag}</span>` : ''}
+  const rank = target ?? have ?? info.max;
+  const drain = cost == null ? Math.abs(info.dr) + rank : cost;
+  const where = how === 'match' ? ', slot matches' : how === 'mismatch' ? ', slot does not match' : '';
+  const drainTitle = cost == null ? 'Drain at this rank, before polarity' : cost < 0 ? `Capacity it adds${where}` : `Capacity it uses${where}`;
+  const full = cardsFull();
+  return `<div class="mod-card r-${info.r}${info.p === 'umbra' ? ' umbra' : ''}${have == null ? ' missing' : ''}${cls}" ${attrs} title="${esc(`${name}: ${RARITY_NAME[info.r]} ${info.t} mod, ${polLabel(info.p)}, max rank ${info.max}${have == null ? ', not owned' : `, your copy R${have}`}`)}">
+    <div class="mc-frame"><div class="mc-in">
+      <div class="mod-art">${artImg(info.i)}</div>
+      <span class="mc-crest"></span>
+      <span class="mod-drain ${how}" title="${drainTitle}">${drain < 0 ? `+${-drain}` : drain}${polIcon(info.p)}</span>
+      ${flag ? `<span class="mod-flag${have == null ? ' miss' : ''}">${flag}</span>` : ''}
+      <div class="mc-body">
+        <div class="mod-name">${esc(name)}</div>
+        ${full ? `<div class="mc-text">${modLines(info, rank).map((l) => `<div>${esc(l)}</div>`).join('')}</div><div class="mc-type">${esc(info.t)}${info.c && !['WARFRAME', 'AURA'].includes(info.c) && info.t === 'Warframe' ? ` · ${esc(info.c)}` : ''}</div>` : ''}
+      </div>
+    </div></div>
     ${pips(have, target ?? 0, info.max)}
   </div>`;
 }
@@ -1426,7 +1449,7 @@ function modStrip(b) {
   const LIMIT = 80;
   const shown = names.slice(0, LIMIT);
   const id = esc(b.id);
-  return `<div class="mod-strip" data-slot-drop="coll">
+  return `<div class="mod-strip ${cardsCls()}" data-slot-drop="coll">
     <div class="toolbar strip-bar">
       <input type="search" class="grow" placeholder="Search" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search mods for this build">
       <div class="seg">${[[false, 'My mods'], [true, 'All mods']]
@@ -1453,7 +1476,7 @@ function modGrid(b) {
   const cap = buildCapacity(b);
   const left = cap.total - cap.used;
   const key = selected(b);
-  return `<div class="upgrade">
+  return `<div class="upgrade ${cardsCls()}">
     <div class="up-left">
       <div class="cap-head" title="Capacity left at the target ranks, of rank ${it.cap}${b.potato ? ` doubled by the ${esc(slots.potato)}` : ''}${cap.bonus ? `, ${cap.bonus > 0 ? '+' : ''}${cap.bonus} from the ${it.c === 'Melee' ? 'stance' : 'aura'}` : ''}">
         <span>Capacity</span><b class="${left < 0 ? 'miss' : ''}">${left}/${cap.total}</b>
@@ -1564,7 +1587,14 @@ function buildCard(b) {
 const buildsTabs = (cur) =>
   `<div class="toolbar">${[['builds', 'Builds'], ['mods', 'My mods']]
     .map(([v, l]) => `<button class="small${cur === v ? ' primary' : ''}" data-action="builds-view" data-view="${v}">${l}</button>`)
-    .join('')}</div>`;
+    .join('')}<span class="spacer"></span><span class="small muted">Mod cards</span><div class="seg">${[['full', 'Full'], ['compact', 'Compact']]
+    .map(([v, l]) => `<button class="small${(state.settings.cards ?? 'full') === v ? ' primary' : ''}" data-action="cards-style" data-style="${v}">${l}</button>`)
+    .join('')}</div></div>`;
+ACTIONS['cards-style'] = (el) => {
+  if (el.dataset.style === 'compact') state.settings.cards = 'compact';
+  else delete state.settings.cards;
+  buildSave();
+};
 ACTIONS['builds-view'] = (el) => {
   (ui.builds ??= {}).view = el.dataset.view;
   render();
@@ -1584,7 +1614,7 @@ function modsCollection() {
   const pg = page('mods', names, f);
   const owned = Object.keys(state.mods).length;
   return `
-    ${head('My mods', 'The mods you own and their rank, shared by every build. Mods your builds need but you do not have yet show dashed. Set a rank on a card, or add mods below.')}
+    ${head('My mods', 'The mods you own and their rank, shared by every build. Mods your builds need but you do not have yet show greyed out. Set a rank on a card, or add mods below.')}
     ${buildsTabs('mods')}
     <form class="toolbar" data-form="mods-add">
       <input class="grow" name="name" list="dl-all-mods" placeholder="Add a mod you own, e.g. Serration R10" autocomplete="off" data-focus="mods-add" required>
@@ -1598,7 +1628,7 @@ function modsCollection() {
     </div>
     ${
       names.length
-        ? `<div class="mod-coll">${pg.items
+        ? `<div class="mod-coll ${cardsCls()}">${pg.items
             .map((n) => {
               const info = MODS.mods[n];
               const have = modRank(n);
@@ -3374,6 +3404,7 @@ function render() {
     a.classList.toggle('active', on);
     if (on) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
+  view.classList.toggle('wide', tab === 'builds');
   view.innerHTML = VIEWS[tab]();
 
   if (key) {

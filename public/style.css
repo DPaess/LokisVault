@@ -237,21 +237,25 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 .sw-emerald { background: #3fae6a; }
 .sw-topaz { background: #d07a2f; }
 
-/* Builds: slots laid out like the game's upgrade screen, frames and pips drawn here (only the art is DE's) */
+/* Builds: laid out like the game's upgrade screen. Cards are full (tall, with the mod's text) or
+   compact (short), set on the container. --cw is a card's width, --ar its frame's shape. */
+main.wide { max-width: 1760px; }
+.cards-compact { --cw: 225px; --ar: 225 / 110; }
+.cards-full { --cw: 200px; --ar: 200 / 300; }
 .modgrid { display: grid; gap: 10px; }
-.slot-top { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
-.slot-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.slot-top, .slot-grid { display: grid; grid-template-columns: repeat(4, minmax(0, var(--cw))); justify-content: center; gap: 14px 12px; }
+.slot-top { margin-bottom: 18px; }
 .slot { cursor: pointer; }
-.slot.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 92px; border: 1px dashed var(--line); border-radius: 6px; background: rgba(255, 255, 255, 0.02); color: var(--muted); font: inherit; padding: 6px; }
-.slot.empty .plus { font-size: 20px; line-height: 1; }
-.slot.empty:hover { border-color: var(--gold); color: var(--text); }
+.slot.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; aspect-ratio: var(--ar); margin-bottom: 10px; border: 1px dashed var(--line); background: rgba(255, 255, 255, 0.02); color: var(--muted); font: inherit; padding: 6px; clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px); }
+.slot.empty .plus { font-size: 22px; line-height: 1; }
+.slot.empty:hover { border-color: var(--gold); color: var(--text); background: rgba(217, 181, 106, 0.06); }
 .slot.sel { outline: 2px solid var(--gold); outline-offset: 3px; }
 .slot.over { outline: 2px dashed var(--gold); outline-offset: 3px; }
 .slot-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
 .pol { font-size: 10px; letter-spacing: 0.05em; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); min-height: 15px; }
 
 /* Upgrade screen: capacity and stats left, slots in the middle, arcanes right, like the game */
-.upgrade { display: grid; grid-template-columns: minmax(190px, 230px) minmax(0, 1fr) minmax(120px, 150px); gap: 18px; align-items: start; }
+.upgrade { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr) minmax(130px, 170px); gap: 20px; align-items: start; }
 .up-mid { display: grid; gap: 10px; }
 .up-left { background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px 10px; }
 .cap-head { display: flex; justify-content: space-between; align-items: baseline; text-transform: uppercase; letter-spacing: 0.05em; font-size: 14px; }
@@ -271,7 +275,7 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 .arc-slot.empty { min-height: 110px; justify-content: center; border: 1px dashed var(--line); color: var(--muted); }
 .arc-slot.sel { outline: 2px solid var(--gold); outline-offset: 2px; }
 .arc-slot .plus { font-size: 20px; line-height: 1; }
-.arc-art { width: 76px; height: 76px; display: block; }
+.arc-art { width: 90px; height: 90px; display: block; }
 .arc-art img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 0 6px rgba(80, 200, 255, 0.35)); }
 .arc-slot.missing .arc-art img { filter: grayscale(0.9) brightness(0.6); }
 .arc-name { font-weight: 600; font-size: 13px; line-height: 1.2; }
@@ -285,28 +289,35 @@ button.badge { cursor: pointer; border: none; font: inherit; }
   .up-left { grid-column: 1 / -1; order: -1; }
 }
 
-/* The mod card: wide frame in the rarity's colour, art behind, name centered, drain top right, pips at the bottom */
-.mod-card {
-  --frame: #8d96a3;
-  position: relative; overflow: hidden; height: 92px; border-radius: 6px; color: #fff;
-  border: 2px solid var(--frame);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 -18px 18px -12px var(--frame), 0 2px 6px rgba(0, 0, 0, 0.5);
-  background: linear-gradient(180deg, #2a3142, #141821);
-  display: flex; align-items: center; justify-content: center; text-align: center;
-}
-.mod-card.r-C { --frame: #b9824f; }
-.mod-card.r-U { --frame: #c4ccd8; }
-.mod-card.r-R { --frame: #e0bd6c; }
-.mod-card.r-L { --frame: #f3f1ff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 -18px 18px -12px #b9b4ff, 0 0 12px rgba(220, 215, 255, 0.25); }
-.mod-card::before { content: ''; position: absolute; left: 50%; top: -1px; width: 34%; height: 4px; transform: translateX(-50%); background: var(--frame); clip-path: polygon(0 0, 100% 0, 88% 100%, 12% 100%); }
-.mod-card.missing { border-style: dashed; }
-.mod-card.missing .mod-art img { filter: grayscale(0.85) brightness(0.6); }
+/* The mod card: a metal frame in the rarity's colours (light, mid, dark) with cut corners and a crest,
+   the art inside, drain and polarity top right, rank pips under the frame. */
+.mod-card { --hi: #eef1f6; --mid: #a3acb9; --lo: #4f5866; position: relative; color: #fff; text-align: center; min-width: 0; }
+.mod-card.r-C { --hi: #f0b987; --mid: #a86e3e; --lo: #50301a; }
+.mod-card.r-U { --hi: #f6f8fc; --mid: #aab3bf; --lo: #4d5562; }
+.mod-card.r-R { --hi: #fde7a8; --mid: #cf9f45; --lo: #6c4c16; }
+.mod-card.r-L { --hi: #ffffff; --mid: #d7d3ee; --lo: #7a7598; }
+.mod-card.umbra { --hi: #f4f0ff; --mid: #8b84ad; --lo: #2b2740; }
 .mod-card[draggable] { cursor: grab; }
-.mod-art { position: absolute; inset: 0; pointer-events: none; }
-.mod-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; }
-.mod-art::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.55)); }
-.mod-name { position: relative; padding: 0 8px; font-size: 15px; font-weight: 500; line-height: 1.15; overflow-wrap: anywhere; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
-.mod-drain { position: absolute; top: 5px; right: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(8, 10, 14, 0.8); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 17px; }
+.mc-frame {
+  position: relative; aspect-ratio: var(--ar); padding: 2px;
+  background: linear-gradient(160deg, var(--hi), var(--mid) 30%, var(--lo) 52%, var(--mid) 78%, var(--hi));
+  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+.mod-card.r-L .mc-frame { box-shadow: 0 0 14px rgba(220, 215, 255, 0.35); }
+.mc-in {
+  position: relative; height: 100%; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(180deg, #1a1f2b, #0c0f15);
+  clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 11px), 0 11px);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.7), inset 0 -16px 22px -14px var(--mid);
+}
+.mc-crest { position: absolute; z-index: 3; top: 0; left: 50%; transform: translateX(-50%); width: 38%; height: 9px; background: linear-gradient(180deg, var(--hi), var(--mid)); clip-path: polygon(0 0, 100% 0, 86% 100%, 14% 100%); }
+.mc-crest::after { content: ''; position: absolute; left: 50%; top: 2px; width: 5px; height: 5px; transform: translateX(-50%) rotate(45deg); background: var(--lo); }
+.mod-card.missing .mc-frame { filter: grayscale(0.7) brightness(0.7) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6)); }
+.mod-card.missing .mod-art img { filter: grayscale(0.85) brightness(0.6); }
+.mod-art { pointer-events: none; }
+.mod-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; display: block; }
+.mod-name { position: relative; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
+.mod-drain { position: absolute; z-index: 3; top: 7px; right: 9px; display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(8, 10, 14, 0.85); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 18px; }
 .pol-ico { display: inline-block; width: 1em; height: 1em; flex: none; background: currentColor; -webkit-mask: var(--pol) center / contain no-repeat; mask: var(--pol) center / contain no-repeat; }
 .p-madurai { --pol: url(img/polarity/madurai.svg); }
 .p-vazarin { --pol: url(img/polarity/vazarin.svg); }
@@ -316,37 +327,58 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 .p-penjaga { --pol: url(img/polarity/penjaga.svg); }
 .p-umbra { --pol: url(img/polarity/umbra.svg); }
 .p-universal { --pol: url(img/polarity/universal.png); }
-.mod-drain .pol-ico { font-size: 13px; }
-.slot-pol { font-size: 22px; line-height: 1; color: var(--text); opacity: 0.7; }
+.mod-drain .pol-ico { font-size: 14px; }
+.slot-pol { font-size: 24px; line-height: 1; color: var(--text); opacity: 0.7; }
 .mod-drain.match { color: #7cf08f; border-color: rgba(124, 240, 143, 0.5); }
 .mod-drain.mismatch { color: #ff6f6f; border-color: rgba(255, 111, 111, 0.5); }
-.mod-flag { position: absolute; left: 50%; bottom: 13px; transform: translateX(-50%); padding: 0 6px; border-radius: 3px; background: rgba(217, 181, 106, 0.9); color: #14161c; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; line-height: 15px; white-space: nowrap; }
-.mod-flag.miss { background: rgba(239, 122, 122, 0.92); }
-.mod-card .pips { position: absolute; left: 0; right: 0; bottom: 4px; justify-content: center; }
+.mod-flag { position: absolute; z-index: 3; padding: 0 6px; border-radius: 3px; background: rgba(217, 181, 106, 0.92); color: #14161c; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; line-height: 15px; white-space: nowrap; }
+.mod-flag.miss { background: rgba(239, 122, 122, 0.95); }
+.mod-card > .pips { justify-content: center; margin-top: 4px; height: 6px; }
 .pips { display: flex; gap: 3px; }
 .pips i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.18); }
 .pips i.have { background: #6fd2ff; box-shadow: 0 0 4px #3ab6ff; }
 .pips i.want { background: transparent; box-shadow: inset 0 0 0 1px #6fd2ff; }
 
-/* The collection strip under the slots: two rows that scroll sideways, like the game's */
+/* Compact: the art fills the frame and the name sits in the middle */
+.cards-compact .mod-art { position: absolute; inset: 0; }
+.cards-compact .mod-art::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.55)); }
+.cards-compact .mc-body { position: relative; margin: auto; padding: 0 10px; }
+.cards-compact .mod-name { font-size: 16px; font-weight: 500; }
+.cards-compact .mod-flag { left: 50%; bottom: 8px; transform: translateX(-50%); }
+
+/* Full: art on top, then the name, the mod's text at its rank and its type, like the game's expanded card */
+.cards-full .mod-art { position: relative; flex: 0 0 50%; }
+.cards-full .mod-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, #141821 100%); }
+.cards-full .mc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5px; padding: 4px 12px 12px; border-top: 1px solid var(--mid); }
+.cards-full .mod-name { font-size: 15px; margin-top: 2px; }
+.mc-text { font-size: 12px; line-height: 1.3; color: #d6dbe4; }
+.cards-full .mc-frame { aspect-ratio: auto; min-height: calc(var(--cw) * 1.38); display: flex; }
+.cards-full .mc-in { height: auto; flex: 1; }
+.cards-full .mod-art { flex: 0 0 auto; height: calc(var(--cw) * 0.75); }
+.mc-type { margin-top: auto; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.cards-full .mod-flag { left: 9px; top: 7px; }
+
+/* The collection strip under the slots, like the game's */
 .mod-strip { margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: rgba(0, 0, 0, 0.22); display: grid; gap: 8px; }
 .mod-strip.over { outline: 2px dashed var(--bad); outline-offset: 2px; }
 .strip-bar { margin: 0; }
 .seg { display: inline-flex; gap: 4px; }
-.strip { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: 190px; gap: 10px; overflow-x: auto; padding: 4px 2px 8px; scrollbar-color: var(--gold) transparent; }
-.strip .mod-card { cursor: grab; }
+.strip { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: var(--cw); gap: 12px; overflow-x: auto; padding: 4px 2px 8px; scrollbar-color: var(--gold) transparent; }
+.cards-full .strip { grid-template-rows: auto; }
 .slot-editor { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
-.mod-coll { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 10px; }
+.mod-coll { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--cw)), 1fr)); gap: 14px 12px; }
+.mod-coll .mod-card { max-width: var(--cw); }
 .coll-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mod-uses { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mod-ctl input[type='number'] { width: 58px; }
 @media (max-width: 640px) {
-  .slot-grid { grid-template-columns: repeat(2, 1fr); }
-  .slot-top { grid-template-columns: repeat(2, 1fr); }
+  .slot-top, .slot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .slot-top > span:empty { display: none; }
   .upgrade { grid-template-columns: minmax(0, 1fr); }
   .up-right { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-  .mod-name { font-size: 13px; }
+  .cards-compact .mod-name { font-size: 14px; }
+  .cards-full .mod-name { font-size: 14px; }
+  .strip { grid-auto-columns: min(var(--cw), 46vw); }
 }
 
 /* Images from DE's Public Export */
