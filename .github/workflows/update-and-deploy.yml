@@ -49,6 +49,14 @@ jobs:
         continue-on-error: true
         timeout-minutes: 30
 
+      # Mod prices (unranked and maxed) take about 18 minutes, so they refresh only on the daily
+      # schedule, keeping the Refresh prices button quick. The committed file stays if this fails.
+      - name: Fetch mod prices
+        if: github.event_name == 'schedule'
+        run: npm run fetch:modprices
+        continue-on-error: true
+        timeout-minutes: 40
+
       - name: Commit refreshed data
         run: |
           if [ -n "$(git status --porcelain public/data)" ]; then
