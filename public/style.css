@@ -497,3 +497,5 @@ details.note > summary { cursor: pointer; }
 .arc-item .arc-fig { --af: 130px; }
 .arc-fig.arc-sm { --af: 76px; }
 .arc-fig.arc-xs { --af: 46px; }
+.seg .seg-sub { font-size: 11px; opacity: 0.75; margin-left: 2px; }
+.market-seg { flex-wrap: wrap; }

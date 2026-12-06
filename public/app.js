@@ -275,9 +275,9 @@ function homeSteps() {
     { tab: 'mastery', title: 'Mark what you have mastered', done: mastered > 0, have: `${fmtNum(mastered)} items`,
       how: 'Screenshot Profile → Equipment (MAX RANK tiles count) for <a href="#data">Data</a>, or use the bulk buttons in Mastery for a quick first fill.' },
     { tab: 'mods', title: 'Add your mods', done: mods > 0, have: `${fmtNum(mods)} mods`,
-      how: 'In Mods, paste your collection one mod per line, like <code>Serration R10</code> or <code>Vitality x3</code>. Spare copies then show up in the Sell guide.' },
+      how: 'In Mods, paste your collection one mod per line, like <code>Serration R10</code> or <code>Vitality x3</code>. Spare copies then show up in the Market tab.' },
     { tab: 'arcanes', title: 'Add your arcanes', done: Object.keys(state.arcanes).length > 0, have: `${Object.keys(state.arcanes).length} arcanes`,
-      how: 'In Arcanes, paste them one per line, like <code>Arcane Energize R5</code> or <code>Molt Augmented x7</code>. Builds take the copies their ranks need, and spare copies show up in the Sell guide.' },
+      how: 'In Arcanes, paste them one per line, like <code>Arcane Energize R5</code> or <code>Molt Augmented x7</code>. Builds take the copies their ranks need, and spare copies show up in the Market tab.' },
     { tab: 'builds', title: 'Plan your builds', done: state.builds.length > 0, have: `${state.builds.length} builds`,
       how: 'Start a build for a frame or weapon and drag mods into its slots. It shows the Endo, Forma, arcanes and mods still missing.' },
     { tab: 'data', title: 'Keep a backup', done: synced, have: 'sync on',
@@ -293,7 +293,7 @@ VIEWS.home = () => {
   const daily = [
     ['missions', 'Missions', 'where to farm today: resources you are short of, relics for missing parts and the live Void Fissures'],
     ['relics', 'Relics', 'which relics to crack, by expected value and wanted parts'],
-    ['trade', 'Sell guide', 'what to sell for platinum, trade to Baro for ducats or dissolve for Endo'],
+    ['trade', 'Market', 'what to sell for platinum, trade to Baro for ducats or dissolve, and what to farm for plat'],
     ['builds', 'Builds', 'the next mod to rank or find for the build you are working on'],
   ];
   return `
@@ -1935,7 +1935,7 @@ function modsCollection() {
                         ? `<button class="small" data-action="mod-got" data-name="${esc(n)}">I have it</button>${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where ↗</a>` : ''}`
                         : `<input type="number" min="0" max="${info.max}" step="1" value="${have}" data-change="mod-have" data-name="${esc(n)}" data-focus="coll:${esc(n)}" aria-label="Rank of your ${esc(n)}">
                            ${have < info.max ? `<button class="small" data-action="mod-max" data-name="${esc(n)}" title="Set to max rank">Max</button>` : ''}
-                           <label class="row small" title="Extra copies beyond the one you use, unranked. They show in the Sell guide.">+<input type="number" min="0" step="1" value="${state.modSpares[n] ?? 0}" data-change="mod-spare" data-name="${esc(n)}" data-focus="spare:${esc(n)}" aria-label="Spare copies of ${esc(n)}">spare</label>
+                           <label class="row small" title="Extra copies beyond the one you use, unranked. They show in the Market tab.">+<input type="number" min="0" step="1" value="${state.modSpares[n] ?? 0}" data-change="mod-spare" data-name="${esc(n)}" data-focus="spare:${esc(n)}" aria-label="Spare copies of ${esc(n)}">spare</label>
                            <button class="small ghost danger" data-action="mod-forget" data-name="${esc(n)}" title="I do not have it">✕</button>`
                     }
                   </div>
@@ -2052,7 +2052,7 @@ function arcanesView() {
   const pg = page('arcs', names, f);
   const owned = Object.keys(state.arcanes).length;
   return `
-    ${head('Arcanes', 'The arcanes you own, counted in copies and shared by every build: a build takes the copies its rank needs (21 for rank 5). Spare copies show up in the Sell guide.')}
+    ${head('Arcanes', 'The arcanes you own, counted in copies and shared by every build: a build takes the copies its rank needs (21 for rank 5). Spare copies show up in the Market tab.')}
     <form class="toolbar" data-form="arcs-add">
       <input class="grow" name="name" list="dl-all-arcanes" placeholder="Add an arcane you own, e.g. Arcane Energize R5 or Arcane Grace x3" autocomplete="off" data-focus="arcs-add" required>
       <button class="primary">Add</button>
@@ -2928,7 +2928,7 @@ ACTIONS['mastery-bulk'] = (el) => {
   render();
 };
 
-// ---- Sell guide (sell, ducat or dissolve) ---------------------------------------------------------------
+// ---- Market (sell, ducat, dissolve, farm for plat) ---------------------------------------------------------------
 
 function verdictFor(part) {
   const price = priceOf(part);
@@ -2952,18 +2952,25 @@ function spareSets(need) {
 }
 
 VIEWS.trade = () => {
+  if (ui.tradeSec === 'farm') {
+    return `${head('Market: sell, ducats, dissolve or farm', 'What is worth farming to sell, ranked by warframe.market prices: the missions whose relics are worth the most, and the mods and arcanes that drop with the best plat per try.')}
+      ${pricePanel()}
+      ${tradeSwitch('farm')}
+      ${farmMissionsPanel()}
+      ${MODS ? farmDropsPanel() : ''}`;
+  }
   if (ui.tradeSec === 'arcanes' && MODS) {
     const partsN = Object.keys(state.parts).filter((p) => spareOf(needs(), p) > 0).length;
-    return `${head('Sell guide: plat, ducats or Endo', 'Spare arcanes are the copies beyond what your builds need for their ranks. Prices are the lowest sell order from a player online or in game on warframe.market.')}
+    return `${head('Market: sell, ducats, dissolve or farm', 'Spare arcanes are the copies beyond what your builds need for their ranks. Prices are the lowest sell order from a player online or in game on warframe.market.')}
       ${pricePanel()}
-      ${tradeSwitch('arcanes', partsN)}
+      ${tradeSwitch('arcanes')}
       ${arcSellPanel()}`;
   }
   if (ui.tradeSec === 'mods' && MODS) {
     const partsN = Object.keys(state.parts).filter((p) => spareOf(needs(), p) > 0).length;
-    return `${head('Sell guide: plat, ducats or Endo', 'Spare mods are the copies beyond the one you use, plus mods no build uses. Prices are the lowest sell order from a player online or in game on warframe.market.')}
+    return `${head('Market: sell, ducats, dissolve or farm', 'Spare mods are the copies beyond the one you use, plus mods no build uses. Prices are the lowest sell order from a player online or in game on warframe.market.')}
       ${pricePanel()}
-      ${tradeSwitch('mods', partsN)}
+      ${tradeSwitch('mods')}
       ${modSellPanel()}`;
   }
   const need = needs();
@@ -3001,9 +3008,9 @@ VIEWS.trade = () => {
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
 
   return `
-    ${head('Sell guide: plat, ducats or Endo', 'Spare parts are the ones you own beyond what your wishlist needs. Prices are the lowest sell order from a player online or in game on warframe.market, at the time of the last refresh.')}
+    ${head('Market: sell, ducats, dissolve or farm', 'Spare parts are the ones you own beyond what your wishlist needs. Prices are the lowest sell order from a player online or in game on warframe.market, at the time of the last refresh.')}
     ${pricePanel()}
-    ${tradeSwitch('parts', spares.length)}
+    ${tradeSwitch('parts')}
     <div class="panel" style="margin-bottom:14px">
       <label class="row">Trade for ducats when one plat is worth at least
         <input type="number" min="1" step="1" value="${state.settings.ducatRatio}" data-change="ratio" data-focus="ratio" aria-label="Ducats per plat"> ducats</label>
@@ -3058,17 +3065,178 @@ VIEWS.trade = () => {
     }`;
 };
 
-// Prime parts and mods are two sections of the Sell guide, switched at the top, so the mod list is not
-// buried under a long parts table.
-function tradeSwitch(cur, partsN) {
-  const modsN = MODS ? modSellRows().length : 0;
-  const arcsN = MODS ? arcSellRows().length : 0;
-  return `<div class="seg" style="margin:0 0 14px">${[['parts', `Prime parts · ${partsN}`], ['mods', `Mods · ${modsN}`], ['arcanes', `Arcanes · ${arcsN}`]]
-    .map(([v, l]) => `<button class="${cur === v ? 'primary' : ''}" data-action="trade-section" data-sec="${v}">${l}</button>`)
-    .join('')}</div>`;
+// The Market tab's sections, switched at the top, each with how many rows it has and the plat its sell
+// pile is worth, so the long lists do not bury each other.
+function partSellPile() {
+  const need = needs();
+  return Object.keys(state.parts)
+    .map((p) => ({ n: spareOf(need, p), price: priceOf(p), v: verdictFor(p) }))
+    .filter((r) => r.n > 0);
+}
+function tradeSwitch(cur) {
+  const parts = partSellPile();
+  const mods = MODS ? modSellRows() : [];
+  const arcs = MODS ? arcSellRows() : [];
+  const plat = (xs) => sum(xs);
+  const tabs = [
+    ['parts', 'Prime parts', parts.length, plat(parts.filter((r) => r.v.key === 'sell').map((r) => r.n * (r.price ?? 0)))],
+    ['mods', 'Mods', mods.length, plat(mods.filter((r) => r.verdict === 'sell').map((r) => r.n * (r.sell ?? r.buy ?? 0)))],
+    ['arcanes', 'Arcanes', arcs.length, plat(arcs.filter((r) => r.verdict === 'sell').map((r) => r.total))],
+  ];
+  return `<div class="seg market-seg" style="margin:0 0 14px">${tabs
+    .map(([v, l, n, p]) => `<button class="${cur === v ? 'primary' : ''}" data-action="trade-section" data-sec="${v}" title="${n} to sell or trade, ${fmtP(p)} in the sell pile">${l} · ${n}${p ? ` <span class="seg-sub">${fmtP(p)}</span>` : ''}</button>`)
+    .join('')}<button class="${cur === 'farm' ? 'primary' : ''}" data-action="trade-section" data-sec="farm" title="Missions and drops worth the most plat">Farm for plat</button></div>`;
 }
 ACTIONS['trade-section'] = (el) => {
   ui.tradeSec = el.dataset.sec;
+  render();
+};
+
+// ---- Farm for plat ------------------------------------------------------------------------
+// A relic is worth whichever is more: selling it sealed (intact, see below) or opening it intact
+// and selling the expected part. A mission is worth the sum over its reward table of the chance per
+// reward times that value (farm.json e, rotations A A B C for endless missions).
+const relicValue = (name) => {
+  const r = name.replace(/ Relic$/, '');
+  if (!DATA.relics[r]) return { plat: 0, how: '' };
+  // Few players sell relics, and one seller asking 120p for a relic others buy at 8p is not a price.
+  // Sealed relics count at the best buy order, or the lowest sell when at least three players sell.
+  const e = priceEntry(name);
+  const sealed = Math.max(e?.buy ?? 0, (e?.sellers ?? 0) >= 3 ? e?.sell ?? 0 : 0);
+  const open = relicEV(r, 'intact').plat;
+  return sealed >= open ? { plat: sealed, how: 'sell sealed' } : { plat: open, how: 'open intact' };
+};
+function farmMissionRows() {
+  if (!FARM) return [];
+  const value = new Map();
+  const val = (n) => (value.has(n) ? value.get(n) : value.set(n, relicValue(n)).get(n));
+  const rows = [];
+  for (const m of Object.values(FARM.missions)) {
+    let plat = 0;
+    let best = null;
+    for (const w of m.rewards) {
+      if (!/ Relic$/.test(w.i)) continue;
+      const v = val(w.i);
+      plat += w.e * v.plat;
+      if (!best || v.plat > best.plat) best = { name: w.i, ...v };
+    }
+    if (plat > 0) rows.push({ m, plat, best });
+  }
+  return rows.sort((a, b) => b.plat - a.plat);
+}
+function farmMissionsPanel() {
+  const f = (ui.farmplat ??= { q: '', type: '' });
+  const all = farmMissionRows();
+  const q = norm(f.q);
+  const rows = all.filter((r) => (!q || norm(`${r.m.node} ${r.m.planet} ${r.best?.name ?? ''}`).includes(q)) && (!f.type || r.m.type === f.type));
+  const types = [...new Set(all.map((r) => r.m.type))].sort();
+  const pg = page('farmplat', rows, f);
+  const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
+  return `<div class="panel">
+    <h3>Missions worth the most plat</h3>
+    <p class="small muted">Plat you can expect per mission reward from the relics it drops. Each relic counts at what it sells for sealed (best buy order, or lowest sell when three or more players sell it) or what opening it intact is worth on average, whichever is more. Endless missions count rotations A, A, B, C. Vaulted relics do not drop, so they are not here.</p>
+    <div class="toolbar">
+      <input type="search" placeholder="Search node, planet or relic" value="${esc(f.q)}" data-input="farmplat-q" data-focus="farmplat-q" aria-label="Search missions">
+      <label class="field">Mission<select data-change="farmplat-type">${opt('', 'All', f.type)}${types.map((t) => opt(t, t, f.type)).join('')}</select></label>
+      <span class="muted small">${rows.length} missions</span>
+    </div>
+    ${
+      rows.length
+        ? `<div class="table-wrap"><table>
+            <thead><tr><th>Mission</th><th>Type</th><th class="num">Plat per reward</th><th>Best relic</th></tr></thead>
+            <tbody>${pg.items
+              .map((r) => `<tr>
+                <td><b>${esc(r.m.node)}</b> <span class="muted small">${esc(r.m.planet)}</span></td>
+                <td>${esc(r.m.type)}</td>
+                <td class="num"><b>${fmtP(r.plat, 1)}</b></td>
+                <td>${r.best ? `${esc(r.best.name)} <span class="muted small">${fmtP(r.best.plat, 1)}, ${r.best.how}</span>` : '–'}</td>
+              </tr>`)
+              .join('')}</tbody></table></div>${pg.more}`
+        : `<div class="empty">No farm data or prices loaded.</div>`
+    }
+  </div>`;
+}
+INPUTS['farmplat-q'] = (el) => {
+  ui.farmplat.q = el.value;
+  render();
+};
+CHANGES['farmplat-type'] = (el) => {
+  ui.farmplat.type = el.value;
+  render();
+};
+
+// Mods and arcanes worth farming: unranked market price times the drop chance of their best source
+// (mods.json d, from the drop tables). Plat per 100 tries compares a 2% drop with a 0.1% one.
+function farmDropRows() {
+  const rows = [];
+  const add = (kind, name, info, p) => {
+    const price = p?.r0?.sell ?? p?.r0?.sellMed ?? null;
+    if (price == null || !info.d?.length) return;
+    // A 100% source is a vendor (syndicate, Conclave or Simaris standing), not a drop.
+    const drops = info.d.filter((x) => x[1] < 100);
+    const shops = info.d.filter((x) => x[1] >= 100);
+    const base = { kind, name, info, price, slug: p.slug };
+    if (drops.length) {
+      const [src, chance] = drops.reduce((a, b) => (b[1] > a[1] ? b : a));
+      rows.push({ ...base, how: 'drop', src, chance, per100: price * chance, more: drops.length - 1 });
+    }
+    if (shops.length) rows.push({ ...base, how: 'shop', src: shops.map((x) => x[0]).join(', '), chance: 100, per100: price * 100, more: 0 });
+  };
+  for (const [n, info] of Object.entries(MODS.mods)) add('Mod', n, info, MODPRICES[n]);
+  for (const [n, info] of Object.entries(MODS.arcanes)) add('Arcane', n, info, ARCPRICES[n]);
+  return rows;
+}
+function farmDropsPanel() {
+  const f = (ui.farmdrop ??= { q: '', kind: '', sort: 'per100', min: 10, how: 'drop' });
+  const q = norm(f.q);
+  const shop = f.how === 'shop';
+  const rows = farmDropRows()
+    .filter((r) => r.how === f.how && (!f.kind || r.kind === f.kind) && r.price >= (f.min || 0) && (!q || norm(`${r.name} ${r.src}`).includes(q)))
+    .sort((a, b) => (shop || f.sort === 'price' ? b.price - a.price : b.per100 - a.per100) || a.name.localeCompare(b.name));
+  const pg = page('farmdrop', rows, f);
+  const opt = (v, l, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(l)}</option>`;
+  return `<div class="panel" style="margin-top:14px">
+    <h3>Mods and arcanes worth farming</h3>
+    <p class="small muted">${
+      shop
+        ? 'Mods and arcanes a syndicate, Conclave or Cephalon Simaris sells for standing, at their unranked price. Standing you would spend anyway can turn into plat this way.'
+        : 'Unranked price (lowest sell order from a player online or in game) and the best place each one drops. Plat per 100 tries is price × chance, a try being one kill, one container or one reward, depending on the source. Rare items can take a while to sell.'
+    }</p>
+    <div class="seg" style="margin:0 0 10px">${[['drop', 'Drops'], ['shop', 'Bought with standing']].map(([v, l]) => `<button class="${f.how === v ? 'primary' : ''}" data-action="farmdrop-how" data-how="${v}">${l}</button>`).join('')}</div>
+    <div class="toolbar">
+      <input type="search" placeholder="Search item or source" value="${esc(f.q)}" data-input="farmdrop-q" data-focus="farmdrop-q" aria-label="Search drops">
+      <label class="field">Kind<select data-change="farmdrop" data-key="kind">${opt('', 'Mods and arcanes', f.kind)}${opt('Mod', 'Mods', f.kind)}${opt('Arcane', 'Arcanes', f.kind)}</select></label>
+      <label class="field">Price at least<select data-change="farmdrop" data-key="min">${[0, 5, 10, 20, 50].map((v) => opt(v, v ? `${v}p` : 'Any', f.min)).join('')}</select></label>
+      ${shop ? '' : `<label class="field">Sort<select data-change="farmdrop" data-key="sort">${opt('per100', 'Plat per 100 tries', f.sort)}${opt('price', 'Price', f.sort)}</select></label>`}
+      <span class="muted small">${rows.length} shown</span>
+    </div>
+    ${
+      rows.length
+        ? `<div class="table-wrap"><table>
+            <thead><tr><th>Item</th><th class="num">Price</th><th>${shop ? 'Sold by' : 'Best source'}</th>${shop ? '' : '<th class="num">Chance</th><th class="num">Per 100 tries</th>'}</tr></thead>
+            <tbody>${pg.items
+              .map((r) => `<tr>
+                <td><div class="row" style="flex-wrap:nowrap">${r.kind === 'Arcane' ? arcFig(r.info, 'arc-xs') : artImg(r.info.i, 'thumb')}<span>${r.slug ? `<a href="https://warframe.market/items/${esc(r.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name)}<br><span class="muted small">${r.kind}${r.info.t ? ` · ${esc(r.info.t)}` : ''}</span></span></div></td>
+                <td class="num">${fmtP(r.price)}</td>
+                <td>${esc(r.src)}${r.more ? ` <span class="muted small">+${r.more} more</span>` : ''}</td>
+                ${shop ? '' : `<td class="num">${fmtPct(r.chance)}</td><td class="num"><b>${fmtP(r.per100, 1)}</b></td>`}
+              </tr>`)
+              .join('')}</tbody></table></div>${pg.more}`
+        : `<div class="empty">Nothing matches. Lower the price filter.</div>`
+    }
+  </div>`;
+}
+INPUTS['farmdrop-q'] = (el) => {
+  ui.farmdrop.q = el.value;
+  render();
+};
+ACTIONS['farmdrop-how'] = (el) => {
+  ui.farmdrop.how = el.dataset.how;
+  render();
+};
+CHANGES['farmdrop'] = (el) => {
+  const k = el.dataset.key;
+  ui.farmdrop[k] = k === 'min' ? Number(el.value) : el.value;
   render();
 };
 
