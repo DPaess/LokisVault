@@ -2080,13 +2080,13 @@ function modCtl(n, info, have, uses) {
       ${step('rank', 1, have < info.max, 'Rank up')}
       ${have < info.max ? `<button class="st-max" data-action="mod-max" data-name="${nm}" title="Set to max rank">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
     </div>
-    <div class="stepper short" title="Extra copies beyond the one you use, unranked. They show in the Market tab.">
+    <div class="stepper" title="Extra copies beyond the one you use, unranked. They show in the Market tab.">
       ${step('spare', -1, spare > 0, 'One spare less')}
       <span class="st-val"><small>Spares</small><b>${spare}</b></span>
       ${step('spare', 1, true, 'One spare more')}
+      <button class="st-x" data-action="mod-forget" data-name="${nm}" title="Remove from your mods" aria-label="Remove ${nm} from your mods">✕</button>
     </div>
-  </div>
-  <button class="coll-remove" data-action="mod-forget" data-name="${nm}" title="Remove from your mods (undo in the toast)" aria-label="Remove ${nm} from your mods">✕</button>`;
+  </div>`;
 }
 ACTIONS['mod-step'] = (el) => {
   const n = el.dataset.name;
@@ -2110,6 +2110,7 @@ ACTIONS['mod-max'] = (el) => {
   buildSave(`${el.dataset.name}: max rank`);
 };
 ACTIONS['mod-forget'] = (el) => {
+  if (!ask(`Remove ${el.dataset.name} from your mods? Its rank and spare copies go too.`)) return;
   checkpoint();
   delete state.mods[el.dataset.name];
   delete state.modSpares[el.dataset.name];
@@ -2180,8 +2181,8 @@ function arcanesView() {
                         <span class="st-val"><small>Copies</small><b>${fmtNum(have)}</b><span class="muted small">R${rank}</span></span>
                         <button class="st-btn" data-action="arc-step" data-name="${nm}" data-d="1" aria-label="One copy more">+</button>
                         ${have < arcaneCopies(info.max) ? `<button class="st-max" data-action="arc-max" data-name="${nm}" title="Set to the ${arcaneCopies(info.max)} copies of a max rank one">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
-                      </div></div>
-                      <button class="coll-remove" data-action="arc-forget" data-name="${nm}" title="Remove from your arcanes (undo in the toast)" aria-label="Remove ${nm} from your arcanes">✕</button>`
+                        <button class="st-x" data-action="arc-forget" data-name="${nm}" title="Remove from your arcanes" aria-label="Remove ${nm} from your arcanes">✕</button>
+                      </div></div>`
                     : `<div class="mod-ctl not-owned"><button class="small primary" data-action="arc-step" data-name="${nm}" data-d="1">I have it</button>${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where to get it ↗</a>` : ''}</div>`
                 }
               </div>`;
@@ -2213,6 +2214,7 @@ ACTIONS['arc-step'] = (el) => {
   buildSave();
 };
 ACTIONS['arc-forget'] = (el) => {
+  if (!ask(`Remove ${el.dataset.name} from your arcanes? All its copies go.`)) return;
   checkpoint();
   setArcane(el.dataset.name, 0);
   buildSave(`${el.dataset.name} removed from your arcanes`, true);

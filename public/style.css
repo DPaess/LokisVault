@@ -636,7 +636,6 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .seg > button, .seg > a { border: 0; border-radius: 0; margin: 0; }
 .seg > button + button, .seg > a + a { border-left: 1px solid var(--line); }
 .toolbar > .seg > button { padding: 0 12px; font-size: 13px; }
-.stepper.short { grid-template-columns: 28px 1fr 28px; max-width: 152px; }
 /* Builds: one card per item, its builds as tabs like the game's configs */
 .build-item { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); margin-bottom: 16px; overflow: hidden; }
 .bi-head { display: flex; gap: 12px; align-items: center; padding: 12px 14px 8px; }
@@ -652,4 +651,10 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .arc-item.coll-item .mod-ctl { width: 100%; }
 .arc-item .coll-remove { left: 6px; top: 6px; }
 .arc-item .mod-uses { max-width: 100%; }
-.arc-item .stepper { grid-template-columns: 28px 1fr 28px 38px; }
+.arc-item .stepper { grid-template-columns: 26px 1fr 26px 34px 26px; max-width: 100%; }
+.arc-item .stepper .st-val { gap: 3px; }
+.arc-item .stepper .st-val small { letter-spacing: 0; }
+.stepper .st-x { border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); font-size: 12px; padding: 0; cursor: pointer; }
+.stepper .st-x:hover { color: #ff8a8a; background: rgba(255, 110, 110, 0.1); }
+/* Arcanes tab: no box around each arcane, like the game's arcane screen */
+.arc-coll .arc-item { border: 0; background: none; box-shadow: none; }
