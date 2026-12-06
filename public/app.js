@@ -1373,6 +1373,10 @@ function parseBuildLine(line) {
 // site by DE's Content Policy, Danilo's call on 2026-12-01). They are never stored in the repo. A
 // missing image just leaves the card without art.
 const imgUrl = (path) => (path && MODS?.imageBase ? MODS.imageBase + path : null);
+// An arcane as the game shows it: its icon over the base in its rarity's colour (the bases are DE's,
+// from public/img/arcanes, the fourth committed exception, see CLAUDE.md).
+const ARC_BASE = { C: 'common', U: 'uncommon', R: 'rare', L: 'legendary' };
+const arcFig = (info, cls = '') => `<span class="arc-fig b-${ARC_BASE[info?.r] ?? 'common'}${cls ? ` ${cls}` : ''}">${artImg(info?.i, 'arc-ico')}</span>`;
 const artImg = (path, cls = '') =>
   imgUrl(path) ? `<img class="${cls}" src="${esc(imgUrl(path))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
 
@@ -1594,7 +1598,7 @@ function arcaneSlot(b, i) {
   const got = Math.min(arcaneRankOf(have), info.max);
   const need = arcaneCopies(a.rank);
   return `<button type="button" class="arc-slot${have ? '' : ' missing'}${sel}" data-action="build-select" data-key="${key}" data-slot-drop="${key}" title="${esc(`${a.name}: ${have} of ${need} copies for rank ${a.rank}`)}">
-    <span class="arc-art">${artImg(info.i)}</span>
+    ${arcFig(info)}
     <span class="arc-name">${esc(a.name)}</span>
     ${diamonds(got, a.rank, info.max)}
     ${have < need ? `<span class="mod-flag${have ? '' : ' miss'}">${have ? `${have}/${need}` : 'Find'}</span>` : ''}
@@ -1620,7 +1624,7 @@ function arcaneEditor(b, i) {
   const owned = state.arcanes[a.name] ?? 0;
   return `<div class="slot-editor">
     <div class="me-head">
-      ${artImg(info.i, 'me-thumb')}
+      ${arcFig(info, 'arc-sm')}
       <div class="grow">
         <div class="me-title"><b>${esc(a.name)}</b>${have ? '' : '<span class="badge miss-b">Not owned</span>'}</div>
         <div class="small muted">${esc(info.t)} arcane · max rank ${info.max}${info.w ? ` · <a href="${esc(info.w)}" target="_blank" rel="noopener">Wiki ↗</a>` : ''}</div>
@@ -1728,7 +1732,7 @@ function arcaneStrip(b, f) {
       names.length
         ? `<div class="strip arc-strip">${names
             .map((n) => `<div class="arc-card${ui.collPick?.id === b.id && ui.collPick.name === n ? ' picked' : ''}" draggable="true" role="button" tabindex="0" data-action="coll-arc" data-arc="${esc(n)}" title="${esc(`${n}: ${MODS.arcanes[n].t} arcane, max rank ${MODS.arcanes[n].max}`)}">
-                <span class="arc-art">${artImg(MODS.arcanes[n].i)}</span><span class="arc-name">${esc(n)}</span></div>`)
+                ${arcFig(MODS.arcanes[n])}<span class="arc-name">${esc(n)}</span></div>`)
             .join('')}</div>`
         : `<div class="empty small">${q ? 'No arcane matches.' : 'Every arcane that fits is already in the build.'}</div>`
     }
@@ -2078,7 +2082,7 @@ function arcanesView() {
               const rank = Math.min(arcaneRankOf(have), info.max);
               const short = uses ? Math.max(0, uses.copies - have) : 0;
               return `<div class="arc-item${have ? '' : ' missing'}">
-                <span class="arc-art">${artImg(info.i)}</span>
+                ${arcFig(info)}
                 <b class="arc-name">${esc(n)}</b>
                 <span class="small muted">${esc(info.t)} · max R${info.max}</span>
                 ${diamonds(rank, uses ? info.max : 0, info.max)}
@@ -3112,7 +3116,7 @@ function arcSellPanel() {
             <thead><tr><th>Arcane</th><th class="num">Spare</th><th class="num">Each</th><th class="num">Maxed</th><th class="num">Total</th><th>Verdict</th><th></th></tr></thead>
             <tbody>${pg.items
               .map((r) => `<tr>
-                <td><div class="row" style="flex-wrap:nowrap">${artImg(MODS.arcanes[r.name].i, 'thumb')}${r.slug ? `<a href="https://warframe.market/items/${esc(r.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name)}</div>
+                <td><div class="row" style="flex-wrap:nowrap">${arcFig(MODS.arcanes[r.name], 'arc-xs')}${r.slug ? `<a href="https://warframe.market/items/${esc(r.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name)}</div>
                   ${r.fuseBetter ? `<div class="small ok">Fuse ${r.fuse} max rank (${r.per} copies each) and sell for ${fmtP(r.maxed)} each</div>` : ''}</td>
                 <td class="num">${fmtNum(r.n)}</td>
                 <td class="num">${fmtP(r.each ?? r.buy)}</td>

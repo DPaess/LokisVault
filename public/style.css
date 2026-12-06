@@ -483,3 +483,17 @@ details.note > summary { cursor: pointer; }
 .arc-ctl { margin-top: 4px; gap: 4px; justify-content: center; }
 .arc-ctl input { width: 64px; text-align: center; }
 .me-hint { margin-left: 6px; text-transform: none; letter-spacing: 0; color: var(--muted); cursor: help; }
+
+/* Arcanes on the game's base (DE's images, public/img/arcanes): the icon floats over the dark circle */
+.arc-fig { position: relative; display: block; flex: none; width: var(--af, 110px); aspect-ratio: 256 / 162; background: center bottom / contain no-repeat; }
+.arc-fig.b-common { background-image: url(img/arcanes/common.png); }
+.arc-fig.b-uncommon { background-image: url(img/arcanes/uncommon.png); }
+.arc-fig.b-rare { background-image: url(img/arcanes/rare.png); }
+.arc-fig.b-legendary { background-image: url(img/arcanes/legendary.png); }
+.arc-fig .arc-ico { position: absolute; left: 50%; top: 49%; width: 52%; height: auto; transform: translate(-50%, -50%); filter: drop-shadow(0 0 6px rgba(80, 200, 255, 0.35)); }
+.arc-slot.missing .arc-fig .arc-ico, .arc-item.missing .arc-fig .arc-ico { filter: grayscale(0.9) brightness(0.6); }
+.arc-slot .arc-fig { --af: 120px; }
+.arc-card .arc-fig { --af: 96px; }
+.arc-item .arc-fig { --af: 130px; }
+.arc-fig.arc-sm { --af: 76px; }
+.arc-fig.arc-xs { --af: 46px; }
