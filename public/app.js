@@ -499,7 +499,7 @@ VIEWS.relics = () => {
   return `
     ${head('Relics', 'Every relic you own, by refinement. Parts your wishlist still needs are highlighted in blue. Each card shows, per opening, your chance at a wanted part, the average plat and the average ducats, at Intact and Radiant, and what refining adds per 100 Void Traces.')}
     <form class="toolbar" data-form="relic-add">
-      <input class="grow" name="name" list="dl-relics" placeholder="Relic, e.g. Neo H4" autocomplete="off" data-focus="relic-add" required>
+      <input class="grow" name="name" data-list="dl-relics" placeholder="Relic, e.g. Neo H4" autocomplete="off" data-focus="relic-add" required>
       <select name="ref">${REFS.map((r) => `<option value="${r}">${REF_LABEL[r]}</option>`).join('')}</select>
       <input type="number" name="qty" min="1" value="1" aria-label="Quantity">
       <button class="primary">Add</button>
@@ -654,7 +654,7 @@ VIEWS.parts = () => {
   return `
     ${head('Prime parts', 'Parts sitting in your inventory. Names match the game, so “Loki Prime Chassis” finds “Loki Prime Chassis Blueprint”. Set an amount to 0 to remove it.')}
     <form class="toolbar" data-form="part-add">
-      <input class="grow" name="name" list="dl-parts" placeholder="Part, e.g. Loki Prime Chassis Blueprint" autocomplete="off" data-focus="part-add" required>
+      <input class="grow" name="name" data-list="dl-parts" placeholder="Part, e.g. Loki Prime Chassis Blueprint" autocomplete="off" data-focus="part-add" required>
       <input type="number" name="qty" min="1" value="1" aria-label="Quantity">
       <button class="primary">Add</button>
     </form>
@@ -973,7 +973,7 @@ VIEWS.wishlist = () => {
   return `
     ${head('Wishlist', 'Prime sets you want to build. Missing parts show which of your relics can drop them, which relics you can farm today, or where to buy them if everything is vaulted.')}
     <form class="toolbar" data-form="wish-add">
-      <input class="grow" name="name" list="dl-sets" placeholder="Set, e.g. Loki Prime" autocomplete="off" data-focus="wish-add" required>
+      <input class="grow" name="name" data-list="dl-sets" placeholder="Set, e.g. Loki Prime" autocomplete="off" data-focus="wish-add" required>
       <button class="primary">Add</button>
     </form>
     <p class="small muted" style="margin:-4px 0 12px">Each missing part compares buying it, buying relics and farming relics, in plat: enough relics to get it with
@@ -1771,7 +1771,7 @@ function slotEditor(b) {
       <div class="me-grid">
         ${field('Put a mod here', 'or double click one in the list below', `<form class="row" data-form="build-add">
           <input type="hidden" name="key" value="${key}">
-          <input class="grow" name="name" list="dl-build-${cat}" placeholder="Mod name" autocomplete="off" data-focus="build-slot-add:${esc(b.id)}" required>
+          <input class="grow" name="name" data-list="dl-build-${cat}" placeholder="Mod name" autocomplete="off" data-focus="build-slot-add:${esc(b.id)}" required>
           <button class="primary small">Put here</button></form>`)}
         ${field('Slot polarity', 'plan a Forma', polPicker(key, pol, ''))}
       </div>
@@ -1834,7 +1834,7 @@ function arcaneEditor(b, i) {
     return `<div class="slot-editor">
       <div class="me-head"><div class="grow"><b>Arcane slot ${i + 1}</b> <span class="muted small">empty</span></div>${close}</div>
       <div class="me-grid">${field('Put an arcane here', 'or double click one in the list below', `<form class="row" data-form="build-add">
-        <input class="grow" name="name" list="dl-build-${cat}" placeholder="e.g. ${cat === 'Warframe' ? 'Arcane Energize' : 'Primary Merciless'}" autocomplete="off" data-focus="build-arc-add:${esc(b.id)}" required>
+        <input class="grow" name="name" data-list="dl-build-${cat}" placeholder="e.g. ${cat === 'Warframe' ? 'Arcane Energize' : 'Primary Merciless'}" autocomplete="off" data-focus="build-arc-add:${esc(b.id)}" required>
         <button class="primary small">Put here</button></form>`)}</div>
     </div>`;
   const info = MODS.arcanes[a.name];
@@ -1919,6 +1919,7 @@ function modStrip(b) {
         .join('')}</div>
       <label class="field">Stat<select data-change="coll-stat" aria-label="Show only mods that change this stat">${[['', 'Any'], ...statChoices(b)].map(([v, l]) => `<option value="${v}"${(f.stat ?? '') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       <label class="field">Sort<select data-change="coll-sort">${Object.entries(COLL_SORTS).map(([v, l]) => `<option value="${v}"${f.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${cardsSwitch()}
     </div>
     ${
       shown.length
@@ -2050,11 +2051,12 @@ function buildCard(b) {
     </article>`;
 }
 
-// The mod card style switch, at the top of Builds and Mods.
+// The mod card style switch, in the toolbar of the cards it changes (Danilo, 2026-12-06): the Mods tab's
+// filters and each open build's mod list. Full shows the mod's text, Compact only art and name.
 const cardsSwitch = () =>
-  `<div class="toolbar"><span class="spacer"></span><span class="small muted">Mod cards</span><div class="seg">${[['full', 'Full'], ['compact', 'Compact']]
-    .map(([v, l]) => `<button class="small${(state.settings.cards ?? 'full') === v ? ' primary' : ''}" data-action="cards-style" data-style="${v}">${l}</button>`)
-    .join('')}</div></div>`;
+  `<div class="seg" role="group" aria-label="Mod cards">${[['full', 'Full cards', 'Cards with the mod\'s text, like the game\'s expanded view'], ['compact', 'Compact', 'Short cards with art and name, like the game\'s collapsed view']]
+    .map(([v, l, t]) => `<button type="button" class="small${(state.settings.cards ?? 'full') === v ? ' primary' : ''}" data-action="cards-style" data-style="${v}" title="${t}">${l}</button>`)
+    .join('')}</div>`;
 ACTIONS['cards-style'] = (el) => {
   if (el.dataset.style === 'compact') state.settings.cards = 'compact';
   else delete state.settings.cards;
@@ -2076,9 +2078,8 @@ function modsCollection() {
   const owned = Object.keys(state.mods).length;
   return `
     ${head('Mods', 'The mods you own and their rank, shared by every build. Mods your builds need but you do not have yet show greyed out. Set a rank on a card, or add mods below.')}
-    ${cardsSwitch()}
     <form class="toolbar" data-form="mods-add">
-      <input class="grow" name="name" list="dl-all-mods" placeholder="Add a mod you own, e.g. Serration R10" autocomplete="off" data-focus="mods-add" required>
+      <input class="grow" name="name" data-list="dl-all-mods" placeholder="Add a mod you own, e.g. Serration R10" autocomplete="off" data-focus="mods-add" required>
       <button class="primary">Add</button>
     </form>
     <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="mods">Paste it in Data</a>.</p>
@@ -2086,6 +2087,7 @@ function modsCollection() {
       <input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="mods-q" data-focus="mods-q">
       <label class="field">Type<select data-change="mods-filter" data-key="type">${opt('', 'All', f.type)}${MOD_GROUPS.map((t) => opt(t, t, f.type)).join('')}</select></label>
       <label class="row small"><input type="checkbox" data-change="mods-filter" data-key="need" ${f.need ? 'checked' : ''}> Used by my builds</label>
+      ${cardsSwitch()}
       <span class="muted small">${owned} owned · ${names.length} shown</span>
     </div>
     ${
@@ -2278,7 +2280,7 @@ function arcanesView() {
   return `
     ${head('Arcanes', 'The arcanes you own: your copy at its rank, shared by every build that uses it, and spare copies at their own ranks. Spares show up in the Market tab.')}
     <form class="toolbar" data-form="arcs-add">
-      <input class="grow" name="name" list="dl-all-arcanes" placeholder="Add an arcane you own, e.g. Arcane Energize R5 or Arcane Grace R0 x3" autocomplete="off" data-focus="arcs-add" required>
+      <input class="grow" name="name" data-list="dl-all-arcanes" placeholder="Add an arcane you own, e.g. Arcane Energize R5 or Arcane Grace R0 x3" autocomplete="off" data-focus="arcs-add" required>
       <button class="primary">Add</button>
     </form>
     <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="arcanes">Paste it in Data</a>.</p>
@@ -2475,9 +2477,8 @@ VIEWS.builds = () => {
     .join('');
   return `
     ${head('Builds', 'Plan a build here or on Overframe and link it, then track what is left: mods and arcanes to find and rank, Archon shards and Forma. Click a build to open it. One ranked mod serves every build, so Endo counts each mod once, at the highest rank any build wants.')}
-    ${cardsSwitch()}
     <form class="toolbar" data-form="build-new">
-      <input class="grow" name="item" list="dl-build-items" placeholder="New build for a frame or weapon, e.g. Loki Prime" autocomplete="off" data-focus="build-new" required>
+      <input class="grow" name="item" data-list="dl-build-items" placeholder="New build for a frame or weapon, e.g. Loki Prime" autocomplete="off" data-focus="build-new" required>
       <input class="grow" name="name" placeholder="Name, e.g. Invisible Loki (empty: the item's name)" autocomplete="off" maxlength="60">
       <input class="grow" name="link" type="url" placeholder="Planner link (optional)" autocomplete="off">
       <button class="primary">New build</button>
@@ -4952,6 +4953,14 @@ view.addEventListener('submit', (e) => {
   if (!form || !FORMS[form.dataset.form]) return;
   e.preventDefault();
   FORMS[form.dataset.form](form, new FormData(form));
+});
+// Name fields suggest from a datalist only once you type (Danilo, 2026-12-06: an empty field listed
+// every frame). The field keeps its datalist in data-list and gets list= from 2 letters on.
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el.dataset?.list) return;
+  if (el.value.trim().length >= 2) el.setAttribute('list', el.dataset.list);
+  else el.removeAttribute('list');
 });
 let inputTimer;
 view.addEventListener('input', (e) => {

@@ -319,7 +319,7 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 .slot-pol { font-size: 24px; line-height: 1; color: var(--text); opacity: 0.7; }
 .mod-drain.match { color: #7cf08f; border-color: rgba(124, 240, 143, 0.5); }
 .mod-drain.mismatch { color: #ff6f6f; border-color: rgba(255, 111, 111, 0.5); }
-.mod-flag { position: absolute; z-index: 3; padding: 0 6px; border-radius: 3px; background: rgba(217, 181, 106, 0.92); color: #14161c; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; line-height: 15px; white-space: nowrap; }
+.mod-flag { position: absolute; z-index: 3; padding: 0 6px; border-radius: 3px; background: rgba(94, 200, 255, 0.92); color: #0b1a24; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; line-height: 15px; white-space: nowrap; }
 .mod-flag.miss { background: rgba(239, 122, 122, 0.95); }
 .mod-card > .pips { justify-content: center; margin-top: 4px; height: 6px; }
 .pips { display: flex; gap: 3px; }
