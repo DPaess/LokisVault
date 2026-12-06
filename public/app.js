@@ -275,9 +275,9 @@ function homeSteps() {
     { tab: 'mastery', title: 'Mark what you have mastered', done: mastered > 0, have: `${fmtNum(mastered)} items`,
       how: 'Screenshot Profile → Equipment (MAX RANK tiles count) for <a href="#data">Data</a>, or use the bulk buttons in Mastery for a quick first fill.' },
     { tab: 'mods', title: 'Add your mods', done: mods > 0, have: `${fmtNum(mods)} mods`,
-      how: 'In Mods, paste your collection one mod per line, like <code>Serration R10</code> or <code>Vitality x3</code>. Spare copies then show up in the Market tab.' },
+      how: 'In Data, pick Mods and paste your collection one mod per line, like <code>Serration R10</code> or <code>Vitality x3</code>. Spare copies then show up in the Market tab.' },
     { tab: 'arcanes', title: 'Add your arcanes', done: Object.keys(state.arcanes).length > 0, have: `${Object.keys(state.arcanes).length} arcanes`,
-      how: 'In Arcanes, paste them one per line, like <code>Arcane Energize R5</code> or <code>Molt Augmented x7</code>. Builds take the copies their ranks need, and spare copies show up in the Market tab.' },
+      how: 'In Data, pick Arcanes and paste them one per line, like <code>Arcane Energize R5</code> or <code>Molt Augmented x7</code>. Builds take the copies their ranks need, and spare copies show up in the Market tab.' },
     { tab: 'builds', title: 'Plan your builds', done: state.builds.length > 0, have: `${state.builds.length} builds`,
       how: 'Start a build for a frame or weapon and drag mods into its slots. It shows the Endo, Forma, arcanes and mods still missing.' },
     { tab: 'data', title: 'Keep a backup', done: synced, have: 'sync on',
@@ -1905,15 +1905,7 @@ function modsCollection() {
       <input class="grow" name="name" list="dl-all-mods" placeholder="Add a mod you own, e.g. Serration R10" autocomplete="off" data-focus="mods-add" required>
       <button class="primary">Add</button>
     </form>
-    <details class="panel" style="margin-bottom:14px"${ui.modsPasteOpen ? ' open' : ''}>
-      <summary><b>Paste your mod list</b> <span class="small muted">one mod per line, with its rank and how many copies</span></summary>
-      <form data-form="mods-paste" style="margin-top:8px">
-        <textarea name="text" rows="8" placeholder="Serration R10&#10;Vitality x3&#10;Primed Continuity R10&#10;3x Redirection&#10;Stretch R5 x2"></textarea>
-        <p class="small muted" style="margin:6px 0">Each mod you list is set to what the line says: the highest rank becomes your copy, the other copies count as spares (unranked). Mods you do not list stay as they are.</p>
-        <button class="primary small">Set these mods</button>
-      </form>
-      ${ui.modsPasteReport ?? ''}
-    </details>
+    <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="mods">Paste it in Data</a>.</p>
     <div class="toolbar">
       <input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="mods-q" data-focus="mods-q">
       <label class="field">Type<select data-change="mods-filter" data-key="type">${opt('', 'All', f.type)}${MOD_GROUPS.map((t) => opt(t, t, f.type)).join('')}</select></label>
@@ -1984,31 +1976,28 @@ function parseModLine(line) {
   const part = resolveBuildPart(text);
   return part?.kind === 'mod' ? { name: part.name, rank: Math.min(rank, MODS.mods[part.name].max), count: Math.max(1, count) } : null;
 }
-FORMS['mods-paste'] = (form, fd) => {
+// A pasted mod list: each listed mod is set, the highest rank is your copy, the others spares.
+function applyModList(text) {
   const seen = new Map(); // name -> { rank, count }
-  const failed = [];
-  for (const line of String(fd.get('text') ?? '').split('\n').filter((l) => l.trim())) {
+  const unmatched = [];
+  for (const line of text.split('\n').filter((l) => l.trim())) {
     const m = parseModLine(line);
     if (!m) {
-      failed.push(line.trim());
+      unmatched.push(line.trim());
       continue;
     }
     const e = seen.get(m.name) ?? { rank: 0, count: 0 };
     seen.set(m.name, { rank: Math.max(e.rank, m.rank), count: e.count + m.count });
   }
-  if (seen.size) checkpoint();
+  const matched = [];
   for (const [name, { rank, count }] of seen) {
     state.mods[name] = rank;
     if (count > 1) state.modSpares[name] = count - 1;
     else delete state.modSpares[name];
+    matched.push(`${name} → R${rank}${count > 1 ? `, ${count - 1} spare${count > 2 ? 's' : ''}` : ''}`);
   }
-  ui.modsPasteOpen = true;
-  ui.modsPasteReport = `<div class="small" style="margin-top:8px"><span class="ok">${seen.size} mods set</span>${
-    failed.length ? `. <span class="miss">Not recognised (${failed.length}):</span> ${esc(failed.join(' · '))}` : ''
-  }</div>`;
-  save(seen.size ? `${seen.size} mods set` : '', Boolean(seen.size));
-  render();
-};
+  return { matched, unmatched };
+}
 ACTIONS['mod-got'] = (el) => {
   state.mods[el.dataset.name] = 0;
   buildSave(`${el.dataset.name}: rank 0`);
@@ -2057,15 +2046,7 @@ function arcanesView() {
       <input class="grow" name="name" list="dl-all-arcanes" placeholder="Add an arcane you own, e.g. Arcane Energize R5 or Arcane Grace x3" autocomplete="off" data-focus="arcs-add" required>
       <button class="primary">Add</button>
     </form>
-    <details class="panel" style="margin-bottom:14px"${ui.arcsPasteOpen ? ' open' : ''}>
-      <summary><b>Paste your arcane list</b> <span class="small muted">one arcane per line, with its rank and how many</span></summary>
-      <form data-form="arcs-paste" style="margin-top:8px">
-        <textarea name="text" rows="8" placeholder="Arcane Energize R5&#10;Arcane Grace R3 x2&#10;Molt Augmented x7&#10;Primary Merciless R5"></textarea>
-        <p class="small muted" style="margin:6px 0">Each line is turned into copies: R5 is 21, R3 is 10, and x2 doubles it, so "Arcane Grace R3 x2" is 20 copies. Each arcane you list is set to the total, the others stay as they are.</p>
-        <button class="primary small">Set these arcanes</button>
-      </form>
-      ${ui.arcsPasteReport ?? ''}
-    </details>
+    <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="arcanes">Paste it in Data</a>.</p>
     <div class="toolbar">
       <input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="arcs-q" data-focus="arcs-q">
       <label class="field">Type<select data-change="arcs-filter" data-key="type">${opt('', 'All', f.type)}${types.map((t) => opt(t, t, f.type)).join('')}</select></label>
@@ -2153,23 +2134,22 @@ FORMS['arcs-add'] = (form, fd) => {
   setArcane(a.name, (state.arcanes[a.name] ?? 0) + a.copies);
   buildSave(`${a.name}: ${state.arcanes[a.name]} copies`);
 };
-FORMS['arcs-paste'] = (form, fd) => {
+// A pasted arcane list: each line becomes copies (R5 is 21), and each listed arcane is set to its total.
+function applyArcaneList(text) {
   const seen = new Map();
-  const failed = [];
-  for (const line of String(fd.get('text') ?? '').split('\n').filter((l) => l.trim())) {
+  const unmatched = [];
+  for (const line of text.split('\n').filter((l) => l.trim())) {
     const a = parseArcaneLine(line);
-    if (!a) failed.push(line.trim());
+    if (!a) unmatched.push(line.trim());
     else seen.set(a.name, (seen.get(a.name) ?? 0) + a.copies);
   }
-  if (seen.size) checkpoint();
-  for (const [name, n] of seen) setArcane(name, n);
-  ui.arcsPasteOpen = true;
-  ui.arcsPasteReport = `<div class="small" style="margin-top:8px"><span class="ok">${seen.size} arcanes set</span>${
-    failed.length ? `. <span class="miss">Not recognised (${failed.length}):</span> ${esc(failed.join(' · '))}` : ''
-  }</div>`;
-  save(seen.size ? `${seen.size} arcanes set` : '', Boolean(seen.size));
-  render();
-};
+  const matched = [];
+  for (const [name, n] of seen) {
+    setArcane(name, n);
+    matched.push(`${name} → ${n} cop${n === 1 ? 'y' : 'ies'}, makes R${arcaneRankOf(n)}`);
+  }
+  return { matched, unmatched };
+}
 
 // Mods has its own tab (moved out of Builds on 2026-12-05). Builds and Mods share the collection.
 VIEWS.mods = () => (MODS ? modsCollection() : `${head('Mods')}<div class="empty">Could not load the mod data. Try reloading.</div>`);
@@ -3727,11 +3707,12 @@ function shotsPanel() {
   return `
     <div class="panel">
       <h3>Add from screenshots</h3>
-      <p class="small muted">Take screenshots in game (the GeForce Now overlay or your system's screenshot key both work), then choose them here, drop them on the box or paste one with Ctrl+V.
-        Works with Inventory → Prime Parts, Void Relics, Resources, and Profile → Equipment for mastery (items showing MAX RANK are marked mastered).
-        Resources read are the ones your prime sets use, and they replace your count since the screen shows the whole stack.
-        The text is read on your device and the images are never uploaded. The first time, the reader downloads about 28 MB (then it is cached).
-        Text recognition makes mistakes, so check names and quantities before adding.</p>
+      <ol class="small shot-steps">
+        <li>In game, open <b>Inventory → Prime Parts</b>, <b>Void Relics</b> or <b>Resources</b>, or <b>Profile → Equipment</b> for mastery (MAX RANK items count as mastered), and take screenshots with the GeForce Now overlay or your screenshot key.</li>
+        <li>Choose them below, drop them on the box, or paste one with Ctrl+V.</li>
+        <li>Check the names and counts in the table, since text reading makes mistakes, then add them.</li>
+      </ol>
+      <p class="small muted">Read on your device, the images are never uploaded. The reader downloads about 28 MB the first time. Resource counts replace yours, since the screen shows the whole stack. Mods and arcanes are not read here: paste them as a list above.</p>
       <div class="drop" data-drop>
         <button type="button" data-action="shots-pick" ${sh.busy ? 'disabled' : ''}>Choose screenshots</button>
         <input type="file" accept="image/*" multiple data-change="shots-files" hidden>
@@ -3836,67 +3817,126 @@ document.addEventListener('paste', (e) => {
   runShots(files);
 });
 
+// What each kind of pasted list does, with an example, shown on the Data tab's Add a list panel.
+const BULK_KINDS = {
+  inventory: {
+    label: 'Relics and prime parts',
+    does: 'Adds to what you have. A relic line may say the refinement, a part line may skip "Blueprint".',
+    example: '3x Lith G1\nNeo H4 Relic (Radiant) x2\n2 Axi S2 Exceptional\nLoki Prime Chassis\nAsh Prime Systems x2',
+    tab: 'relics',
+  },
+  mods: {
+    label: 'Mods',
+    does: 'Sets each mod you list: the highest rank becomes your copy, the other copies count as spares. Mods you do not list stay as they are.',
+    example: 'Serration R10\nVitality x3\nPrimed Continuity R10\n3x Redirection\nStretch R5 x2',
+    tab: 'mods',
+    needs: () => MODS,
+  },
+  arcanes: {
+    label: 'Arcanes',
+    does: 'Sets each arcane you list, counted in copies: R5 is 21, R3 is 10, and x2 doubles it. Arcanes you do not list stay as they are.',
+    example: 'Arcane Energize R5\nArcane Grace R3 x2\nMolt Augmented x7\nPrimary Merciless R5',
+    tab: 'arcanes',
+    needs: () => MODS,
+  },
+  mastery: {
+    label: 'Mastered items',
+    does: 'Marks each item you list as mastered.',
+    example: 'Loki Prime\nSoma Prime\nNikana',
+    tab: 'mastery',
+  },
+};
+function vaultSummary() {
+  const n = (o) => Object.keys(o).length;
+  const items = [
+    ['relics', 'Relics', sum(Object.values(state.relics).map((r) => sum(Object.values(r))))],
+    ['parts', 'Prime parts', sum(Object.values(state.parts))],
+    ['mods', 'Mods', n(state.mods)],
+    ['arcanes', 'Arcanes', n(state.arcanes)],
+    ['resources', 'Resources', n(state.resources)],
+    ['mastery', 'Mastered', n(state.mastered)],
+    ['wishlist', 'Wishlist sets', state.wishlist.length],
+    ['builds', 'Builds', state.builds.length],
+  ];
+  return `<div class="grid stats vault-sum">${items
+    .map(([tab, l, v]) => `<a class="stat${v ? '' : ' zero'}" href="#${tab}"><div class="label">${l}</div><div class="value">${fmtNum(v)}</div></a>`)
+    .join('')}</div>`;
+}
 VIEWS.data = () => {
   const b = (ui.bulk ??= { mode: 'inventory', text: '', report: null });
+  if (!BULK_KINDS[b.mode]) b.mode = 'inventory';
+  const k = BULK_KINDS[b.mode];
   const r = b.report;
+  const ok = !k.needs || k.needs();
   return `
-    ${head('Data', 'Your inventory lives in this browser. Export a backup now and then, or turn on sync at the bottom to share it between your devices.')}
-    ${shotsPanel()}
+    ${head('Data', 'Everything you enter in bulk goes in here: paste a list, read screenshots, and keep a backup. Your inventory lives only in this browser.')}
+    <h3 class="section-h">Your vault</h3>
+    ${vaultSummary()}
+    <h3 class="section-h">Fill your vault</h3>
     <div class="panel">
-      <h3>Bulk paste</h3>
-      <p class="small muted">One item per line. Counts are added to what you already have.</p>
+      <h3>Add a list</h3>
+      <p class="small muted">Pick what you are pasting, then one item per line. Names are matched without caring about capitals, and a unique start of a name is enough.</p>
+      <div class="seg bulk-kinds">${Object.entries(BULK_KINDS)
+        .map(([v, x]) => `<button type="button" class="${b.mode === v ? 'primary' : ''}" data-action="bulk-mode" data-mode="${v}">${x.label}</button>`)
+        .join('')}</div>
       <form data-form="bulk">
-        <div class="toolbar">
-          <select name="mode" data-change="bulk-mode" aria-label="What you are pasting">
-            <option value="inventory"${b.mode === 'inventory' ? ' selected' : ''}>Relics and prime parts</option>
-            <option value="mastery"${b.mode === 'mastery' ? ' selected' : ''}>Mastered items</option>
-          </select>
-          <span class="spacer"></span>
-          <button class="primary">Add to vault</button>
+        <input type="hidden" name="mode" value="${b.mode}">
+        <p class="small bulk-does">${esc(k.does)}</p>
+        <textarea name="text" rows="8" data-focus="bulk-text" spellcheck="false" placeholder="${esc(k.example)}">${esc(b.text)}</textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="primary"${ok ? '' : ' disabled'}>${b.mode === 'inventory' || b.mode === 'mastery' ? 'Add to vault' : `Set these ${k.label.toLowerCase()}`}</button>
+          <span class="small muted">Then check them in <a href="#${k.tab}">${k.tab === 'relics' ? 'Relics and Prime parts' : k.label}</a>.</span>
         </div>
-        <textarea name="text" data-focus="bulk-text" spellcheck="false" placeholder="${
-          b.mode === 'mastery'
-            ? 'Loki Prime\nSoma Prime\nNikana'
-            : '3x Lith G1\nNeo H4 Relic (Radiant) x2\n2 Axi S2 Exceptional\nLoki Prime Chassis\nAsh Prime Systems x2'
-        }">${esc(b.text)}</textarea>
       </form>
       ${
         r
-          ? `<div style="margin-top:12px">
+          ? `<div class="bulk-report">
                <p class="small"><span class="ok">${r.matched.length} matched</span>${r.unmatched.length ? `, <span class="miss">${r.unmatched.length} not recognised</span>` : ''}</p>
-               ${r.unmatched.length ? `<div class="note small"><b>Not recognised</b>, fix and paste these again:<br>${r.unmatched.map(esc).join('<br>')}</div>` : ''}
-               ${r.matched.length ? `<details><summary class="small muted">Show matched lines</summary><div class="small muted">${r.matched.map(esc).join('<br>')}</div></details>` : ''}
+               ${r.unmatched.length ? `<div class="note small"><b>Not recognised</b>, left in the box above to fix and add again:<br>${r.unmatched.map(esc).join('<br>')}</div>` : ''}
+               ${r.matched.length ? `<details><summary class="small muted">Show what was added</summary><div class="small muted">${r.matched.map(esc).join('<br>')}</div></details>` : ''}
              </div>`
           : ''
       }
     </div>
+    ${shotsPanel()}
+    <h3 class="section-h">Keep it safe</h3>
     <div class="panel">
-      <h3>Backup</h3>
+      <h3>Backup file</h3>
+      <p class="small muted">A backup is one JSON file with everything above. Importing one replaces what this browser has.</p>
       <div class="row" style="margin-top:8px">
-        <button data-action="export">Export JSON</button>
-        <label class="row"><button type="button" data-action="import-pick">Import JSON</button>
+        <button class="primary" data-action="export">Download a backup</button>
+        <label class="row"><button type="button" data-action="import-pick">Restore from a backup</button>
           <input type="file" accept="application/json,.json" data-change="import" hidden></label>
-        <span class="spacer"></span>
-        <button class="danger" data-action="reset">Reset everything</button>
       </div>
-      <p class="small muted">Importing replaces everything in this browser with the file's contents.</p>
     </div>
-    ${syncPanel()}`;
+    ${syncPanel()}
+    <details class="panel danger-zone">
+      <summary><b>Start over</b> <span class="small muted">delete everything in this vault</span></summary>
+      <p class="small muted">Download a backup first if you are not sure. ${sync?.token ? 'Sync is on, so your other devices are cleared too.' : ''}</p>
+      <button class="danger" data-action="reset">Reset everything</button>
+    </details>`;
 };
 
 FORMS.bulk = (form, fd) => {
   const mode = fd.get('mode');
   const text = String(fd.get('text') ?? '');
   checkpoint();
-  const report = bulkApply(text, mode);
+  const report = mode === 'mods' ? applyModList(text) : mode === 'arcanes' ? applyArcaneList(text) : bulkApply(text, mode);
   ui.bulk = { mode, text: report.unmatched.join('\n'), report };
-  save(`Added ${report.matched.length} line${report.matched.length === 1 ? '' : 's'}`, true);
+  save(report.matched.length ? `Added ${report.matched.length} line${report.matched.length === 1 ? '' : 's'}` : '', report.matched.length > 0);
   render();
 };
-CHANGES['bulk-mode'] = (el) => {
-  ui.bulk.mode = el.value;
+ACTIONS['bulk-mode'] = (el) => {
   ui.bulk.text = view.querySelector('textarea[name=text]')?.value ?? '';
+  ui.bulk.mode = el.dataset.mode;
+  ui.bulk.report = null;
   render();
+};
+// Links from the Mods and Arcanes tabs open Data with that kind picked.
+ACTIONS['bulk-goto'] = (el, e) => {
+  e?.preventDefault();
+  ui.bulk = { mode: el.dataset.mode, text: '', report: null };
+  location.hash = '#data';
 };
 ACTIONS.export = () => {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
