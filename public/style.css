@@ -532,3 +532,4 @@ details.note > summary { cursor: pointer; }
 .need-chip.ok { border-color: rgba(120, 200, 140, 0.5); color: #7fd49a; }
 .build-group { border-left: 3px solid var(--gold-soft); padding-left: 12px; margin-bottom: 14px; }
 .build-group-head { margin: 4px 0 8px; }
+.build-foot { margin-top: 16px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.06); }

@@ -124,6 +124,8 @@ function sanitize(raw) {
     if (Number(n) > 0 && (!MODS || MODS.mods[name])) s.modSpares[name] = Math.min(Math.floor(Number(n)), 999);
   }
   s.builds = (Array.isArray(raw.builds) ? raw.builds : []).map(cleanBuild).filter(Boolean);
+  // Every build has a name (Danilo, 2026-12-06): unnamed ones get their item and a number.
+  for (const b of s.builds) if (!b.name) b.name = nextBuildName(b.item, s.builds);
   // Arcane copies are one collection since 2026-12-05. Older saves kept them per build: add those up.
   const arcSrc = raw.arcanes && typeof raw.arcanes === 'object' ? raw.arcanes
     : (Array.isArray(raw.builds) ? raw.builds : []).flatMap((b) => (Array.isArray(b?.arcanes) ? b.arcanes : [])).reduce((acc, a) => {
@@ -1354,6 +1356,14 @@ function buildNeeds(list = state.builds) {
 }
 
 const buildLabel = (b) => b.name || b.item;
+// "Loki Prime", then "Loki Prime 2", "Loki Prime 3": the first name no other build has.
+function nextBuildName(item, list = state.builds) {
+  const taken = new Set(list.map((b) => b.name));
+  if (!taken.has(item)) return item;
+  let i = 2;
+  while (taken.has(`${item} ${i}`)) i++;
+  return `${item} ${i}`;
+}
 
 // Where to get a mod or arcane: its best drop sources, and the wiki page for everything else
 // (vendors, syndicates, quests).
@@ -1872,13 +1882,12 @@ function buildCard(b) {
         ${artImg(it.i, 'item-icon')}
         <div class="grow">
           <h3>${esc(buildLabel(b))}</h3>
-          <div class="row small muted">${b.name ? `${esc(b.item)} · ` : ''}${esc(it.t)} · comes with ${innate ? esc(innate) : 'no polarities'}</div>
+          <div class="row small muted">${b.name !== b.item ? `${esc(b.item)} · ` : ''}${esc(it.t)} · comes with ${innate ? esc(innate) : 'no polarities'}</div>
         </div>
-        <button class="small ghost" data-action="build-toggle" title="Close this build">Close ▴</button>
-        <button class="small ghost danger" data-action="build-remove" title="Delete this build">✕</button>
+        <button class="small" data-action="build-toggle" title="Fold this build back to its short card">Close ▴</button>
       </header>
       <div class="row" style="margin-top:10px">
-        <input class="grow" value="${esc(b.name)}" placeholder="Build name (optional), e.g. Invisible Loki" data-change="build-name" data-focus="build-name:${esc(b.id)}" aria-label="Build name">
+        <input class="grow" value="${esc(b.name)}" placeholder="Build name, e.g. Invisible Loki" required data-change="build-name" data-focus="build-name:${esc(b.id)}" aria-label="Build name">
         <input class="grow" type="url" value="${esc(b.link)}" placeholder="Planner link, e.g. Overframe (optional)" data-change="build-link" data-focus="build-link:${esc(b.id)}" aria-label="Planner link">
         ${b.link ? `<a href="${esc(b.link)}" target="_blank" rel="noopener">Open plan ↗</a>` : ''}
       </div>
@@ -1941,6 +1950,10 @@ function buildCard(b) {
         const x = needsOf([b]);
         return `<h4>Still to find for this build</h4><div class="need-chips" style="margin-bottom:8px">${needChips(x)}</div>${huntTable(x, false)}`;
       })()}
+      <div class="row build-foot">
+        <span class="spacer"></span>
+        <button class="small danger" data-action="build-remove" title="Delete this build for good (your mods stay in your collection)">Delete build</button>
+      </div>
     </article>`;
 }
 
@@ -2284,7 +2297,7 @@ function buildClosed(b) {
       ${artImg(it.i, 'item-icon')}
       <div class="grow">
         <h3>${esc(buildLabel(b))}</h3>
-        <div class="row small muted">${b.name ? `${esc(b.item)} · ` : ''}${prog.total ? `${Math.round((prog.done / prog.total) * 100)}% done` : 'Empty plan'}</div>
+        <div class="row small muted">${b.name !== b.item ? `${esc(b.item)} · ` : ''}${prog.total ? `${Math.round((prog.done / prog.total) * 100)}% done` : 'Empty plan'}</div>
         <div class="need-chips">${needChips(needsOf([b]))}</div>
       </div>
       <span class="build-open-btn">Open ▾</span>
@@ -2318,6 +2331,7 @@ VIEWS.builds = () => {
     ${cardsSwitch()}
     <form class="toolbar" data-form="build-new">
       <input class="grow" name="item" list="dl-build-items" placeholder="New build for a frame or weapon, e.g. Loki Prime" autocomplete="off" data-focus="build-new" required>
+      <input class="grow" name="name" placeholder="Name, e.g. Invisible Loki (empty: the item's name)" autocomplete="off" maxlength="60">
       <input class="grow" name="link" type="url" placeholder="Planner link (optional)" autocomplete="off">
       <button class="primary">New build</button>
     </form>
@@ -2350,7 +2364,8 @@ FORMS['build-new'] = (form, fd) => {
   if (!item) return toast(`“${fd.get('item')}” is not a frame or weapon in the game data`);
   const id = newId();
   (ui.buildOpen ??= new Set()).add(id);
-  state.builds.unshift({ id, item, name: '', link: String(fd.get('link') ?? '').trim(), pols: innatePols(MODS.items[item]), mods: [], arcanes: [], shards: [], forma: 0, potato: '', cond: [] });
+  const name = String(fd.get('name') ?? '').trim().slice(0, 60) || nextBuildName(item);
+  state.builds.unshift({ id, item, name, link: String(fd.get('link') ?? '').trim(), pols: innatePols(MODS.items[item]), mods: [], arcanes: [], shards: [], forma: 0, potato: '', cond: [] });
   buildSave(`New build for ${item}`);
 };
 ACTIONS['build-remove'] = (el) => {
@@ -2361,8 +2376,14 @@ ACTIONS['build-remove'] = (el) => {
   buildSave(`Deleted ${buildLabel(b)}`, true);
 };
 CHANGES['build-name'] = (el) => {
-  buildOf(el).name = el.value;
-  buildSave();
+  const b = buildOf(el);
+  const name = el.value.trim().slice(0, 60);
+  if (!name) {
+    el.value = b.name;
+    return toast('A build needs a name');
+  }
+  b.name = name;
+  buildSave('Name saved');
 };
 CHANGES['build-link'] = (el) => {
   const link = el.value.trim();
