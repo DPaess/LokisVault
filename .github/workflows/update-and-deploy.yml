@@ -49,13 +49,13 @@ jobs:
         continue-on-error: true
         timeout-minutes: 30
 
-      # Mod prices (unranked and maxed) take about 18 minutes, so they refresh only on the daily
-      # schedule, keeping the Refresh prices button quick. The committed file stays if this fails.
-      - name: Fetch mod prices
+      # Mod and arcane prices (unranked and maxed) take about half an hour, so they refresh only on
+      # the daily schedule, keeping the Refresh prices button quick. The committed file stays if this fails.
+      - name: Fetch mod and arcane prices
         if: github.event_name == 'schedule'
         run: npm run fetch:modprices
         continue-on-error: true
-        timeout-minutes: 40
+        timeout-minutes: 50
 
       - name: Commit refreshed data
         run: |
