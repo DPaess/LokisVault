@@ -1317,13 +1317,13 @@ function buildProgress(b) {
 }
 
 // Everything still to find across all builds.
-function buildNeeds() {
+function buildNeeds(list = state.builds) {
   const mods = new Map(); // name -> { rank, builds }
   const arcanes = new Map(); // name -> { short, builds }
   const shards = new Map(); // "Tauforged Crimson" -> count
   let forma = 0;
   const potatoes = {};
-  for (const b of state.builds) {
+  for (const b of list) {
     const label = buildLabel(b);
     for (const m of b.mods) {
       const e = mods.get(m.name) ?? { rank: 0, builds: [] };
@@ -1874,6 +1874,7 @@ function buildCard(b) {
           <h3>${esc(buildLabel(b))}</h3>
           <div class="row small muted">${b.name ? `${esc(b.item)} · ` : ''}${esc(it.t)} · comes with ${innate ? esc(innate) : 'no polarities'}</div>
         </div>
+        <button class="small ghost" data-action="build-toggle" title="Close this build">Close ▴</button>
         <button class="small ghost danger" data-action="build-remove" title="Delete this build">✕</button>
       </header>
       <div class="row" style="margin-top:10px">
@@ -1936,6 +1937,10 @@ function buildCard(b) {
           </select>
         </label>
       </div>
+      ${(() => {
+        const x = needsOf([b]);
+        return `<h4>Still to find for this build</h4><div class="need-chips" style="margin-bottom:8px">${needChips(x)}</div>${huntTable(x, false)}`;
+      })()}
     </article>`;
 }
 
@@ -2219,16 +2224,14 @@ function applyArcaneList(text) {
 // Mods has its own tab (moved out of Builds on 2026-12-05). Builds and Mods share the collection.
 VIEWS.mods = () => (MODS ? modsCollection() : `${head('Mods')}<div class="empty">Could not load the mod data. Try reloading.</div>`);
 
-VIEWS.builds = () => {
-  if (!MODS) return `${head('Builds')}<div class="empty">Could not load the mod data. Try reloading.</div>`;
-  const n = buildNeeds();
+// What a set of builds still needs, as stat tiles and a Still to find table. Used for one build (in
+// its card), for the builds of one frame or weapon, and for all builds at the bottom (with the Endo
+// and credits you have).
+function needsOf(list) {
+  const n = buildNeeds(list);
   const findMods = [...n.mods].filter(([name]) => modRank(name) == null);
   const rankMods = [...n.mods].filter(([name, e]) => modRank(name) != null && modRank(name) < e.rank);
   const arcaneShort = sum([...n.arcanes.values()].map((e) => e.short));
-  const short = (need, have) =>
-    need > have ? `<span class="miss">${fmtNum(need - have)} short</span>` : need ? '<span class="ok">Enough</span>' : '';
-  const wallet = (k, label) =>
-    `<label class="row small" style="margin-top:6px">You have <input type="number" min="0" step="1" value="${state.wallet[k] ?? 0}" data-change="wallet" data-k="${k}" data-focus="wallet:${k}" aria-label="${label} you have" style="width:120px"></label>`;
   const hunt = [
     ...findMods.map(([name, e]) => ({ name, i: MODS.mods[name].i, kind: 'Mod', need: '1', builds: e.builds, where: whereFrom(MODS.mods[name]) })),
     ...[...n.arcanes].map(([name, e]) => ({ name, i: MODS.arcanes[name].i, kind: 'Arcane', need: `${fmtNum(e.short)} copies`, builds: e.builds, where: whereFrom(MODS.arcanes[name]) })),
@@ -2236,38 +2239,101 @@ VIEWS.builds = () => {
     ...(n.forma ? [{ name: 'Forma', kind: 'Item', need: fmtNum(n.forma), builds: [], where: '' }] : []),
     ...Object.entries(n.potatoes).map(([name, count]) => ({ name, kind: 'Item', need: fmtNum(count), builds: [], where: '' })),
   ];
-  const builds = state.builds;
+  return { n, findMods, rankMods, arcaneShort, hunt };
+}
+// Short chips for a closed card or a group heading: only what is still left.
+function needChips(x) {
+  const c = [
+    x.n.endo && `${fmtNum(x.n.endo)} Endo`,
+    x.findMods.length && `${x.findMods.length} mod${x.findMods.length > 1 ? 's' : ''} to find`,
+    x.rankMods.length && `${x.rankMods.length} to rank up`,
+    x.arcaneShort && `${fmtNum(x.arcaneShort)} arcane copies`,
+    x.n.forma && `${x.n.forma} Forma`,
+    ...Object.entries(x.n.potatoes).map(([k, v]) => `${v > 1 ? `${v} ` : ''}${k}`),
+    x.n.shards.size && `${sum([...x.n.shards.values()])} shards`,
+  ].filter(Boolean);
+  return c.length ? c.map((t) => `<span class="need-chip">${esc(t)}</span>`).join('') : '<span class="need-chip ok">Nothing left</span>';
+}
+function huntTable(x, showFor) {
+  if (!x.hunt.length) return '';
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>Item</th><th>Kind</th><th class="num">Need</th>${showFor ? '<th>For</th>' : ''}<th>Where</th></tr></thead>
+    <tbody>${x.hunt
+      .map(
+        (h) => `<tr><td><div class="row" style="flex-wrap:nowrap">${artImg(h.i, 'thumb')}<span>${esc(h.name)}</span></div></td><td class="small muted">${h.kind}</td><td class="num">${h.need}</td>
+          ${showFor ? `<td class="small">${esc(h.builds.join(', '))}</td>` : ''}<td class="small muted">${h.where}</td></tr>`,
+      )
+      .join('')}</tbody>
+  </table></div>`;
+}
+
+// A build is a short card until opened (ui.buildOpen), so many builds stay easy to scan.
+const isOpen = (b) => (ui.buildOpen ??= new Set()).has(b.id);
+ACTIONS['build-toggle'] = (el) => {
+  const id = el.closest('[data-build]').dataset.build;
+  const open = (ui.buildOpen ??= new Set());
+  if (open.has(id)) open.delete(id);
+  else open.add(id);
+  render();
+};
+function buildClosed(b) {
+  const it = MODS.items[b.item];
+  const prog = buildProgress(b);
+  return `<article class="card build closed" data-build="${esc(b.id)}">
+    <header data-action="build-toggle" role="button" tabindex="0" title="Open this build">
+      ${artImg(it.i, 'item-icon')}
+      <div class="grow">
+        <h3>${esc(buildLabel(b))}</h3>
+        <div class="row small muted">${b.name ? `${esc(b.item)} · ` : ''}${prog.total ? `${Math.round((prog.done / prog.total) * 100)}% done` : 'Empty plan'}</div>
+        <div class="need-chips">${needChips(needsOf([b]))}</div>
+      </div>
+      <span class="build-open-btn">Open ▾</span>
+    </header>
+    <div style="margin-top:8px">${bar(prog.done, prog.total)}</div>
+  </article>`;
+}
+
+VIEWS.builds = () => {
+  if (!MODS) return `${head('Builds')}<div class="empty">Could not load the mod data. Try reloading.</div>`;
+  const all = needsOf(state.builds);
+  const short = (need, have) =>
+    need > have ? `<span class="miss">${fmtNum(need - have)} short</span>` : need ? '<span class="ok">Enough</span>' : '';
+  const wallet = (k, label) =>
+    `<label class="row small" style="margin-top:6px">You have <input type="number" min="0" step="1" value="${state.wallet[k] ?? 0}" data-change="wallet" data-k="${k}" data-focus="wallet:${k}" aria-label="${label} you have" style="width:120px"></label>`;
+  // Builds of the same frame or weapon sit together, in the order their first build appears.
+  const groups = new Map();
+  for (const b of state.builds) groups.set(b.item, [...(groups.get(b.item) ?? []), b]);
+  const groupHtml = [...groups]
+    .map(([item, list]) => {
+      const cards = list.map((b) => (isOpen(b) ? buildCard(b) : buildClosed(b))).join('');
+      if (list.length < 2) return cards;
+      return `<section class="build-group">
+        <div class="build-group-head"><b>${esc(item)}</b> <span class="muted small">${list.length} builds</span><div class="need-chips">${needChips(needsOf(list))}</div></div>
+        ${cards}
+      </section>`;
+    })
+    .join('');
   return `
-    ${head('Builds', 'Plan a build here or on Overframe and link it, then track what is left: mods to find and rank, arcane copies, Archon shards and Forma. One ranked mod serves every build, so Endo counts each mod once, at the highest rank any build wants.')}
+    ${head('Builds', 'Plan a build here or on Overframe and link it, then track what is left: mods to find and rank, arcane copies, Archon shards and Forma. Click a build to open it. One ranked mod serves every build, so Endo counts each mod once, at the highest rank any build wants.')}
     ${cardsSwitch()}
-    <div class="grid stats" style="margin-bottom:14px">
-      ${stat('Endo to rank', fmtNum(n.endo), short(n.endo, state.wallet.endo ?? 0), wallet('endo', 'Endo'))}
-      ${stat('Credits to rank', fmtNum(n.credits), short(n.credits, state.wallet.credits ?? 0), wallet('credits', 'Credits'))}
-      ${stat('Mods to find', fmtNum(findMods.length), rankMods.length ? `${rankMods.length} more to rank up` : '')}
-      ${stat('Arcane copies to find', fmtNum(arcaneShort))}
-    </div>
-    ${
-      hunt.length
-        ? `<div class="panel hunt" style="margin-bottom:14px">
-             <h3 style="margin-top:0">Still to find</h3>
-             <div class="table-wrap"><table>
-               <thead><tr><th>Item</th><th>Kind</th><th class="num">Need</th><th>For</th><th>Where</th></tr></thead>
-               <tbody>${hunt
-                 .map(
-                   (h) => `<tr><td><div class="row" style="flex-wrap:nowrap">${artImg(h.i, 'thumb')}<span>${esc(h.name)}</span></div></td><td class="small muted">${h.kind}</td><td class="num">${h.need}</td>
-                     <td class="small">${esc(h.builds.join(', '))}</td><td class="small muted">${h.where}</td></tr>`,
-                 )
-                 .join('')}</tbody>
-             </table></div>
-           </div>`
-        : ''
-    }
     <form class="toolbar" data-form="build-new">
       <input class="grow" name="item" list="dl-build-items" placeholder="New build for a frame or weapon, e.g. Loki Prime" autocomplete="off" data-focus="build-new" required>
       <input class="grow" name="link" type="url" placeholder="Planner link (optional)" autocomplete="off">
       <button class="primary">New build</button>
     </form>
-    ${builds.length ? builds.map(buildCard).join('') : '<div class="empty">No builds yet. Start one above for a frame or weapon.</div>'}`;
+    ${state.builds.length ? groupHtml : '<div class="empty">No builds yet. Start one above for a frame or weapon.</div>'}
+    ${
+      state.builds.length
+        ? `<h3 class="section-h">All builds together</h3>
+           <div class="grid stats" style="margin-bottom:14px">
+             ${stat('Endo to rank', fmtNum(all.n.endo), short(all.n.endo, state.wallet.endo ?? 0), wallet('endo', 'Endo'))}
+             ${stat('Credits to rank', fmtNum(all.n.credits), short(all.n.credits, state.wallet.credits ?? 0), wallet('credits', 'Credits'))}
+             ${stat('Mods to find', fmtNum(all.findMods.length), all.rankMods.length ? `${all.rankMods.length} more to rank up` : '')}
+             ${stat('Arcane copies to find', fmtNum(all.arcaneShort))}
+           </div>
+           ${all.hunt.length ? `<div class="panel hunt"><h3 style="margin-top:0">Still to find</h3>${huntTable(all, true)}</div>` : ''}`
+        : ''
+    }`;
 };
 
 // Handlers find their build through the card around the control.
@@ -2282,7 +2348,9 @@ function buildSave(msg, undoable = false) {
 FORMS['build-new'] = (form, fd) => {
   const item = itemIndex().get(norm(fd.get('item')));
   if (!item) return toast(`“${fd.get('item')}” is not a frame or weapon in the game data`);
-  state.builds.unshift({ id: newId(), item, name: '', link: String(fd.get('link') ?? '').trim(), pols: innatePols(MODS.items[item]), mods: [], arcanes: [], shards: [], forma: 0, potato: '', cond: [] });
+  const id = newId();
+  (ui.buildOpen ??= new Set()).add(id);
+  state.builds.unshift({ id, item, name: '', link: String(fd.get('link') ?? '').trim(), pols: innatePols(MODS.items[item]), mods: [], arcanes: [], shards: [], forma: 0, potato: '', cond: [] });
   buildSave(`New build for ${item}`);
 };
 ACTIONS['build-remove'] = (el) => {

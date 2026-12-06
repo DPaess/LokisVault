@@ -523,3 +523,12 @@ details.note > summary { cursor: pointer; }
 @media (max-width: 640px) { .aim { white-space: normal; } }
 .buy-line { margin-top: 2px; }
 .buy-line .verdict { margin-left: 6px; font-size: 11px; }
+/* Builds: closed cards, groups by item, need chips */
+.card.build.closed header { cursor: pointer; align-items: center; }
+.card.build.closed:hover { border-color: var(--gold); }
+.build-open-btn { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.need-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
+.need-chip { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid rgba(217, 181, 106, 0.4); color: var(--text); }
+.need-chip.ok { border-color: rgba(120, 200, 140, 0.5); color: #7fd49a; }
+.build-group { border-left: 3px solid var(--gold-soft); padding-left: 12px; margin-bottom: 14px; }
+.build-group-head { margin: 4px 0 8px; }
