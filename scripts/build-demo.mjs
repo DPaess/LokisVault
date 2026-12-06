@@ -48,12 +48,33 @@ async function main() {
   const setFarmable = (s) => items.sets[s].parts.some((p) => (items.parts[p.name]?.relics ?? []).some((r) => dropping.has(r)));
   const sets = Object.keys(items.sets).filter((s) => items.sets[s].category === 'Warframe' || items.sets[s].category === 'Primary');
   const wishlist = [...pick(sets.filter(setFarmable), 2), ...pick(sets.filter((s) => !setFarmable(s)), 2)];
-  for (const s of ['Loki Prime']) if (items.sets[s] && !wishlist.includes(s)) wishlist.push(s);
+  // Sets that show every case on the Wishlist: Burston (an expensive part whose relics are cheap: buy
+  // relics), Citrine (a part and relic nobody sells: farm it), Loki
+  // (vaulted: buy the part) and Acceltra (every part owned: ready to build).
+  for (const s of ['Burston Prime', 'Citrine Prime', 'Loki Prime', 'Acceltra Prime']) {
+    must(items.sets[s], s);
+    if (!wishlist.includes(s)) wishlist.push(s);
+  }
 
   // Prime parts: one of each part for half the wishlist, plus spares to sell or trade for ducats.
   const parts = {};
   for (const s of wishlist) for (const p of items.sets[s].parts) if (rand() < 0.45) parts[p.name] = p.count;
   for (const p of pick(Object.keys(items.parts).filter((p) => items.parts[p].sets.length), 35)) parts[p] = (parts[p] ?? 0) + int(1, 3);
+
+  for (const p of items.sets['Acceltra Prime'].parts) parts[p.name] = Math.max(parts[p.name] ?? 0, p.count);
+  for (const p of ['Burston Prime Receiver', 'Citrine Prime Chassis Blueprint']) delete parts[p];
+  // Enough relics for Burston's blueprint that cracking them alone passes 90%: the Crack case.
+  for (const r of items.parts['Burston Prime Blueprint'].relics.slice(0, 2)) relics[r] = { ...relics[r], intact: 8 };
+  delete parts['Burston Prime Blueprint'];
+
+  // Made-up prices, only in the demo, so the Wishlist shows Relics and Farm winning too (with real
+  // prices buying the part nearly always wins). Merged over the real prices.
+  const prices = {
+    'Burston Prime Receiver': { sell: 400, sellMed: 420, buy: 350, sellers: 5 },
+    // Farming wins when nobody sells the part or its relic: the only way left is to farm it.
+    'Citrine Prime Chassis Blueprint': { sell: null, sellMed: null, buy: null, sellers: 0 },
+    'Neo C11 Relic': { sell: null, sellMed: null, buy: null, sellers: 0 },
+  };
 
   // Resources: some of what prime sets cost.
   const resources = {};
@@ -122,7 +143,8 @@ async function main() {
     v: 1, relics, parts, resources, wishlist, mastered, mods: modRanks, modSpares, arcanes, builds,
     wallet: { endo: 40000, credits: 1500000 }, settings: { ducatRatio: 10 }, savedAt: 0,
   };
-  await writeFile(path.join(ROOT, 'public', 'data', 'demo.json'), JSON.stringify(demo));
+  const out = { ...demo, demoPrices: prices };
+  await writeFile(path.join(ROOT, 'public', 'data', 'demo.json'), JSON.stringify(out));
   console.log(
     `demo.json: ${Object.keys(relics).length} relics, ${Object.keys(parts).length} parts, ${wishlist.length} wishlist sets, ` +
       `${Object.keys(mastered).length} mastered, ${Object.keys(modRanks).length} mods, ${builds.length} builds`,

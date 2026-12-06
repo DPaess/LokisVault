@@ -4862,6 +4862,7 @@ async function init() {
   }
   state = loadState();
   if (DEMO && isEmptyVault(state)) await loadDemo();
+  if (DEMO) await demoPrices();
   if (DEMO) demoBanner();
   fillDatalists();
   fillSources();
@@ -4878,10 +4879,17 @@ async function loadDemo() {
     toast('Could not load the demo data');
   }
 }
+// The demo's few made-up prices go over the real ones, so every Wishlist case shows.
+async function demoPrices() {
+  try {
+    const d = await (await fetch('data/demo.json', { cache: 'no-store' })).json();
+    for (const [k, v] of Object.entries(d.demoPrices ?? {})) PRICES[k] = { ...PRICES[k], ...v };
+  } catch {}
+}
 function demoBanner() {
   const bar = document.createElement('div');
   bar.className = 'demo-bar';
-  bar.innerHTML = `<b>Demo vault</b> <span>Made-up data to try things. Your own vault is untouched.</span>
+  bar.innerHTML = `<b>Demo vault</b> <span>Made-up data and a few made-up prices to try things. Your own vault is untouched.</span>
     <button class="small" data-demo="reset">Reset demo</button>
     <a class="small" href="${location.pathname}#home">Leave demo</a>`;
   bar.querySelector('[data-demo=reset]').addEventListener('click', async () => {

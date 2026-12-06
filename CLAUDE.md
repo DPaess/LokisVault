@@ -137,7 +137,7 @@ Vanilla JS ES module, no framework, no build step. Hash routing on the tabs alre
 }
 ```
 
-A **demo vault** (2026-12-06, so Danilo can try features on sample data): `?demo` in the address loads `public/data/demo.json` (made up, from `scripts/build-demo.mjs`, `npm run build:demo`, seeded so it is the same every run) under its own key `lokisvault:demo`, with sync off and a banner with Reset demo and Leave demo. Home links to it. The real vault is never touched.
+A **demo vault** (2026-12-06, so Danilo can try features on sample data): `?demo` in the address loads `public/data/demo.json` (made up, from `scripts/build-demo.mjs`, `npm run build:demo`, seeded so it is the same every run) under its own key `lokisvault:demo`, with sync off and a banner with Reset demo and Leave demo. Its wishlist shows every case (Acceltra ready to build, Burston with Crack, Relics and Buy, Citrine with Farm, vaulted Loki), helped by a few made-up prices in `demoPrices` that only the demo merges over the real ones. Home links to it. The real vault is never touched.
 
 Optional Gist sync keeps its own keys, never exported: `lokisvault:sync` (`{ token, gistId, at }`) and `lokisvault:v1:before-sync` (the local copy replaced by the last download, for Restore). The Gist file is `lokisvault.json` and holds the state above.
 
