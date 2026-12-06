@@ -1,6 +1,6 @@
-// Builds public/data/farm.json, the data behind the Resources and Missions tabs:
+// Builds public/data/farm.json, the data behind the Resources and Missions tabs and the Market's Farm for plat:
 //   * DE Public Export (ExportRecipes)  -> resources each prime set costs, part recipes included
-//   * WFCD/warframe-drop-data           -> mission rewards for those resources and for relics
+//   * WFCD/warframe-drop-data           -> mission rewards for those resources, relics, mods and arcanes
 //   * WFCD/warframe-worldstate-data     -> node and mission type names, to decode DE's world state
 //   * the tables below                  -> planet resources and Dark Sector bonuses
 // Needs public/data/items.json (run build-data.mjs first) and python3 (see decodeIndex).
@@ -188,7 +188,15 @@ async function main() {
 
   const resources = [...new Set(Object.values(recipes).flatMap(Object.keys))].sort();
   const needed = new Set(resources);
-  const missions = buildMissions(slim, (item) => needed.has(item) || / Relic$/.test(item));
+  // Mods and arcanes are kept too, for the Market tab's Farm for plat (what a mission gives that sells).
+  let tradable = new Set();
+  try {
+    const mods = JSON.parse(await readFile(path.join(ROOT, 'public', 'data', 'mods.json'), 'utf8'));
+    tradable = new Set([...Object.keys(mods.mods), ...Object.keys(mods.arcanes)]);
+  } catch {
+    console.warn('mods.json not found, missions keep only relics and resources');
+  }
+  const missions = buildMissions(slim, (item) => needed.has(item) || / Relic$/.test(item) || tradable.has(item));
 
   const out = {
     generatedAt: new Date().toISOString(),
