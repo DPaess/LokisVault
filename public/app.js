@@ -3139,7 +3139,12 @@ const relicValue = (name) => {
   // Sealed relics count at the best buy order, or the lowest sell when at least three players sell.
   const sealed = sealedValue(name);
   const open = relicEV(r, 'intact').plat;
-  return sealed >= open ? { plat: sealed, how: 'sell sealed' } : { plat: open, how: 'open intact' };
+  if (sealed >= open) return { plat: sealed, how: 'sell sealed' };
+  // Opening wins: the part that makes it worth it, the reward adding the most plat on average.
+  const goal = DATA.relics[r].rewards
+    .map((w) => ({ item: w.item, price: priceOf(w.item) ?? 0, chance: w.chance.intact }))
+    .sort((a, b) => b.price * b.chance - a.price * a.chance)[0];
+  return { plat: open, how: 'open intact', goal };
 };
 // Minutes one reward takes, by mission type: estimates (no feed has them), Danilo agreed on
 // 2026-12-06. A bounty is a whole run with its four stage rewards, endless types are one rotation.
@@ -3253,7 +3258,17 @@ function farmSpotsPanel() {
   const pct = (e) => fmtPct(e * 100);
   const aim = (r) => {
     const out = [];
-    for (const x of r.sells.slice(0, 3)) out.push(`<span class="aim plat"><b>${esc(x.i)}</b> ${fmtP(x.price)} · ${pct(x.e)}${x.r ? ` (rot. ${x.r})` : ''}</span>`);
+    for (const x of r.sells.slice(0, 3)) {
+      const where = `${pct(x.e)}${x.r ? ` (rot. ${x.r})` : ''}`;
+      const rv = / Relic$/.test(x.i) ? relicValue(x.i) : null;
+      // A relic says what it is for: selling it sealed, or opening it for a given part.
+      const what = !rv
+        ? `<b>${esc(x.i)}</b> ${where} → sell ${fmtP(x.price)}`
+        : rv.how === 'sell sealed'
+          ? `<b>${esc(x.i)}</b> ${where} → sell it sealed ${fmtP(rv.plat)}`
+          : `<b>${esc(x.i)}</b> ${where} → open it for <b>${esc(rv.goal.item)}</b> ${fmtP(rv.goal.price)} (${fmtPct(rv.goal.chance)}), ≈${fmtP(rv.plat, 1)} a crack`;
+      out.push(`<span class="aim plat">${what}</span>`);
+    }
     if (r.crackPlat) out.push(`<span class="aim plat">Crack <b>${esc(r.crackPlat.relic)}</b> +${fmtP(r.crackPlat.gain, 1)}</span>`);
     for (const x of r.wishRelics.slice(0, 2)) out.push(`<span class="aim wish">Wishlist: <b>${esc(x.relic)}</b>${x.part ? ` for ${esc(x.part)}` : ''}</span>`);
     if (r.crack) out.push(`<span class="aim wish">Crack <b>${esc(r.crack.relic)}</b> for your wishlist, ${fmtPct(r.crack.chance)}</span>`);
