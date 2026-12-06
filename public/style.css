@@ -725,3 +725,35 @@ select option:checked { background: #2a3140; }
 .chip-t.on { border-color: var(--gold); color: var(--gold); background: rgba(217,181,106,.1); }
 .chip-t.on::before { content: '✓ '; }
 .toolbar .tb-count { margin-left: auto; }
+/* Relics like the game's Void Relics screen (Danilo, 2026-12-06): icon tiles, a click opens the details across
+   the grid, and dense packing lets the tiles after it fill the row it leaves */
+.relic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-auto-flow: row dense; gap: 10px; }
+.relic-t { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px 10px; border-radius: 10px; border: 1px solid transparent; background: none; color: var(--text); font: inherit; text-align: center; cursor: pointer; }
+.relic-t:hover { border-color: rgba(217,181,106,.35); background: rgba(217,181,106,.04); }
+.relic-t.on { border-color: rgba(217,181,106,.6); background: rgba(217,181,106,.08); }
+.relic-ico { width: 84px; height: 84px; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0,0,0,.5)); }
+.relic-ico.sm { width: 44px; height: 44px; }
+.relic-blank { display: grid; place-items: center; font-size: 40px; color: var(--gold); }
+.relic-n { font-size: 14px; margin-top: 4px; }
+.relic-c { font-size: 11px; color: var(--muted); line-height: 1.3; }
+.relic-pp { margin-top: 4px; font-size: 15px; font-weight: 700; }
+.relic-pp small { font-weight: 400; font-size: 11px; color: var(--muted); }
+.relic-w { font-size: 11px; line-height: 1.3; color: #9fd4ff; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.relic-star { position: absolute; top: 6px; right: 10px; color: #6fc3ff; font-size: 15px; }
+.relic-vt { position: absolute; top: 6px; left: 8px; font-size: 10px; color: #e8c069; border: 1px solid rgba(232,192,105,.5); border-radius: 8px; padding: 0 5px; }
+.relic-open { grid-column: 1 / -1; border: 1px solid rgba(217,181,106,.45); border-radius: 12px; padding: 14px 16px; background: var(--panel, #161a22); }
+.relic-open header { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.relic-open h3 { margin: 0; }
+.relic-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; }
+.ref-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.ref-st { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.ref-st small { color: var(--muted); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
+.mini-step { display: inline-grid; grid-template-columns: 26px 44px 26px; height: 30px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.mini-step button { height: 100%; border: 0; border-radius: 0; padding: 0; background: rgba(255,255,255,.05); }
+.mini-step input { width: 100%; height: 100%; border: 0; border-radius: 0; text-align: center; padding: 0; background: transparent; -moz-appearance: textfield; }
+.mini-step input::-webkit-inner-spin-button { -webkit-appearance: none; }
+@media (max-width: 720px) {
+  .relic-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+  .relic-ico { width: 66px; height: 66px; }
+  .relic-body { grid-template-columns: 1fr; }
+}

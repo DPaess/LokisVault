@@ -10,7 +10,8 @@
 //   every mod, arcane and item also has i: its image path under PublicExport (or null)
 //   arcanes also keep s: the text at each rank (lines deduplicated), for the hover zoom
 //   img:     { sets: prime set -> image path, resources: resource -> image path, shards: "Crimson" or
-//            "Tauforged Crimson" -> image path, misc: Forma, Orokin Reactor, Orokin Catalyst -> image path }
+//            "Tauforged Crimson" -> image path, misc: Forma, Orokin Reactor, Orokin Catalyst -> image path,
+//            relics: "Lith Radiant" -> image path }
 //            for the Wishlist, Resources and Builds
 //            and Resources tabs (needs items.json and farm.json, which are read if present)
 //   items:   frames and weapons a build can be for -> { c: category, p: innate slot polarities,
@@ -222,7 +223,7 @@ async function main() {
   }
 
   // Pictures for the Wishlist (each prime set's frame or weapon) and the Resources tab.
-  const extra = { sets: {}, resources: {}, shards: {}, misc: {} };
+  const extra = { sets: {}, resources: {}, shards: {}, misc: {}, relics: {} };
   if (images) {
     // Archon shards for Builds: DE names them after the Archon (Amar is Crimson) and Mythic is Tauforged.
     const SHARD_CODES = { Crimson: 'Amar', Azure: 'Boreal', Amber: 'Nira', Emerald: 'Green', Topaz: 'Orange', Violet: 'Violet' };
@@ -233,6 +234,15 @@ async function main() {
       if (i) extra.shards[color] = i;
       if (t) extra.shards[`Tauforged ${color}`] = t;
     }
+    // Relic icons for the Relics tab, per era and refinement ("Lith Radiant"), as the game shows them:
+    // bronze Intact, silver Exceptional, gold Flawless, platinum Radiant.
+    const ERAS = { Lith: 'T1VoidProjection', Meso: 'T2VoidProjection', Neo: 'T3VoidProjection', Axi: 'T4VoidProjection', Requiem: 'T5VoidProjectionImmortal' };
+    const REFS = { Intact: 'Bronze', Exceptional: 'Silver', Flawless: 'Gold', Radiant: 'Platinum' };
+    for (const [era, code] of Object.entries(ERAS))
+      for (const [ref, metal] of Object.entries(REFS)) {
+        const i = images.manifest.get(`/Lotus/Types/Game/Projections/${code}A${metal}`);
+        if (i) extra.relics[`${era} ${ref}`] = i;
+      }
     // Forma, Orokin Reactor and Catalyst for the Finish this build tiles.
     for (const [name, id] of [['Forma', 'Forma'], ['Orokin Reactor', 'OrokinReactor'], ['Orokin Catalyst', 'OrokinCatalyst']]) {
       const i = images.manifest.get(`/Lotus/Types/Items/MiscItems/${id}`);

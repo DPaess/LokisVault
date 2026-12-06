@@ -393,7 +393,7 @@ VIEWS.home = () => {
 
 // Long pages render a first batch and grow on demand, instead of drawing hundreds of rows at once.
 // The count resets whenever that page's filters change (filters is any JSON-able value).
-const PAGE_SIZE = { relics: 24, parts: 50, wishlist: 12, mastery: 60, trade: 50, missions: 40, mods: 60, modsell: 50 };
+const PAGE_SIZE = { relics: 48, parts: 50, wishlist: 12, mastery: 60, trade: 50, missions: 40, mods: 60, modsell: 50 };
 const pages = {}; // key -> { sig, limit }
 function page(key, items, filters = null) {
   const sig = JSON.stringify(filters);
@@ -441,36 +441,84 @@ function rewardLine(w, ref, need) {
   return `<div class="reward ${w.rarity}${want ? ' want' : ''}"><span class="name">${esc(w.item)}</span><span class="meta">${meta}</span></div>`;
 }
 
-function relicCard(name, need) {
+// Relics are laid out like the game's Void Relics screen (Danilo's pick on 2026-12-06): a grid of relic
+// icons, each showing your counts, plat per opening and the wanted part it holds, and a click opens
+// its details across the grid. The icon is DE's, from the Public Export, in the metal of the best
+// refinement you own (mods.json img.relics, "Lith Radiant").
+const relicIcon = (name, ref, cls = '') => {
+  const era = DATA.relics[name]?.era;
+  const path = MODS?.img?.relics?.[`${era} ${REF_LABEL[ref]}`] ?? MODS?.img?.relics?.[`${era} Intact`];
+  return path ? artImg(path, `relic-ico ${cls}`) : `<span class="relic-ico relic-blank ${cls}" aria-hidden="true">◆</span>`;
+};
+const relicCounts = (name) => REFS.filter((r) => state.relics[name]?.[r] > 0).map((r) => `${state.relics[name][r]} ${REF_LABEL[r]}`).join(' · ');
+// The wanted part this relic gives the best chance at, at the refinement you own.
+function relicWant(name, need) {
+  const ref = bestRef(name);
+  return DATA.relics[name].rewards.filter((w) => missingOf(need, w.item) > 0).sort((a, b) => b.chance[ref] - a.chance[ref])[0] ?? null;
+}
+function relicTile(name, need) {
+  const ref = bestRef(name);
+  const w = relicWant(name, need);
+  const open = ui.relicOpen === name;
+  return `<button type="button" class="relic-t${open ? ' on' : ''}" data-action="relic-open" data-relic="${esc(name)}" aria-expanded="${open}">
+    ${DATA.relics[name].farmable ? '' : '<span class="relic-vt">Vaulted</span>'}
+    ${w ? '<span class="relic-star" title="Holds a part your wishlist needs">★</span>' : ''}
+    ${relicIcon(name, ref)}
+    <span class="relic-n">${esc(name)}</span>
+    <span class="relic-c">${esc(relicCounts(name))}</span>
+    <span class="relic-pp">${fmtP(RELIC_GOALS.plat.of(name, ref, need), 1)} <small>per opening</small></span>
+    ${w ? `<span class="relic-w" title="${esc(w.item)}">★ ${esc(w.item.replace(/ Blueprint$/, ' BP'))} ${fmtPct(w.chance[ref])}</span>` : ''}
+  </button>`;
+}
+function relicDetail(name, need) {
   const relic = DATA.relics[name];
   const ref = bestRef(name);
   const price = relicPrice(name);
-  return `
-    <article class="card">
-      <header>
-        <div><h3>${esc(name)}</h3><div class="row small muted">${esc(relic.era)} ${relicBadge(name)}${price != null ? ` <span>${fmtP(price)} intact</span>` : ''}</div></div>
-        <button class="small ghost danger" data-action="relic-remove" data-relic="${esc(name)}" title="Remove">✕</button>
-      </header>
-      <div class="counts">
-        ${REFS.map(
-          (r) => `<label>${REF_LABEL[r]}<input type="number" min="0" step="1" value="${state.relics[name]?.[r] ?? 0}"
-            data-change="relic-count" data-relic="${esc(name)}" data-ref="${r}" data-focus="relic:${esc(name)}:${r}"></label>`,
-        ).join('')}
+  return `<section class="relic-open" aria-label="${esc(name)}">
+    <header>
+      <h3>${esc(name)} ${relicBadge(name)}${price != null ? ` <span class="small muted">${fmtP(price)} sealed</span>` : ''}</h3>
+      <span><button type="button" class="small" data-action="relic-open" data-relic="${esc(name)}">Close ▴</button>
+        <button type="button" class="small danger" data-action="relic-remove" data-relic="${esc(name)}">Remove</button></span>
+    </header>
+    <div class="relic-body">
+      <div>
+        <div class="ref-steps">${REFS.map((r) => `<div class="ref-st">${relicIcon(name, r, 'sm')}<small>${REF_LABEL[r]}</small>
+          <div class="mini-step"><button type="button" data-action="relic-step" data-relic="${esc(name)}" data-ref="${r}" data-d="-1" aria-label="One ${REF_LABEL[r]} fewer">−</button><input type="number" min="0" value="${state.relics[name]?.[r] ?? 0}" data-change="relic-count" data-relic="${esc(name)}" data-ref="${r}" data-focus="relic:${esc(name)}:${r}" aria-label="${REF_LABEL[r]} ${esc(name)}"><button type="button" data-action="relic-step" data-relic="${esc(name)}" data-ref="${r}" data-d="1" aria-label="One ${REF_LABEL[r]} more">+</button></div></div>`).join('')}</div>
+        <table class="refine">
+          <tr><th></th><th>Intact</th><th>Radiant</th><th title="What refining adds per 100 Void Traces">+ per 100 traces</th></tr>
+          ${Object.entries(RELIC_GOALS)
+            .filter(([goal]) => goal !== 'wanted' || wantedChance(name, 'radiant', need) > 0 || wantedChance(name, 'intact', need) > 0)
+            .map(([goal, g]) => {
+              const gain = upgradeGain(name, goal, need);
+              return `<tr><th>${g.label}</th><td>${g.fmt(g.of(name, 'intact', need))}</td><td>${g.fmt(g.of(name, 'radiant', need))}</td><td class="best">${gain > 0.05 ? `+${g.fmt(gain)}` : '–'}</td></tr>`;
+            })
+            .join('')}
+        </table>
       </div>
-      ${ref !== 'intact' ? `<div class="small muted" style="margin-top:8px" title="Drop chances below are for the best refinement you own"><span class="badge void">${REF_LABEL[ref]} chances</span></div>` : ''}
-      <div class="rewards">${relic.rewards.map((w) => rewardLine(w, ref, need)).join('')}</div>
-      <table class="refine">
-        <tr><th></th><th>Intact</th><th>Radiant</th><th title="What refining adds per 100 Void Traces">+ per 100 traces</th></tr>
-        ${Object.entries(RELIC_GOALS)
-          .filter(([goal]) => goal !== 'wanted' || wantedChance(name, 'radiant', need) > 0 || wantedChance(name, 'intact', need) > 0)
-          .map(([goal, g]) => {
-            const gain = upgradeGain(name, goal, need);
-            return `<tr><th>${g.label}</th><td>${g.fmt(g.of(name, 'intact', need))}</td><td>${g.fmt(g.of(name, 'radiant', need))}</td><td class="best">${gain > 0.05 ? `+${g.fmt(gain)}` : '–'}</td></tr>`;
-          })
-          .join('')}
-      </table>
-    </article>`;
+      <div>
+        ${ref !== 'intact' ? `<div class="small muted" style="margin-bottom:6px"><span class="badge void">${REF_LABEL[ref]} chances</span></div>` : ''}
+        <div class="rewards">${relic.rewards.map((w) => rewardLine(w, ref, need)).join('')}</div>
+      </div>
+    </div>
+  </section>`;
 }
+ACTIONS['relic-open'] = (el) => {
+  ui.relicOpen = ui.relicOpen === el.dataset.relic ? null : el.dataset.relic;
+  render();
+};
+ACTIONS['relic-step'] = (el) => {
+  checkpoint();
+  const name = el.dataset.relic;
+  const r = (state.relics[name] ??= {});
+  r[el.dataset.ref] = Math.max(0, (r[el.dataset.ref] ?? 0) + Number(el.dataset.d));
+  if (!r[el.dataset.ref]) delete r[el.dataset.ref];
+  if (relicTotal(name)) save();
+  else {
+    delete state.relics[name];
+    save(`Removed ${name}`, true);
+  }
+  render();
+};
 
 // Owned relics passing the Relics tab filters, unsorted.
 function relicsShown(need = needs()) {
@@ -478,9 +526,11 @@ function relicsShown(need = needs()) {
   const q = norm(f.q);
   const hasWanted = (r) => DATA.relics[r].rewards.some((w) => missingOf(need, w.item) > 0);
   let names = Object.keys(state.relics);
-  if (f.filter === 'wanted') names = names.filter(hasWanted);
-  if (f.filter === 'vaulted') names = names.filter((r) => !DATA.relics[r].farmable);
+  if (f.filter === 'wanted' || f.wanted) names = names.filter(hasWanted);
+  if (f.filter === 'vaulted' || f.vaulted) names = names.filter((r) => !DATA.relics[r].farmable);
+  if (f.farmable) names = names.filter((r) => DATA.relics[r].farmable);
   if (f.era && !Object.keys(state.relics).some((r) => DATA.relics[r].era === f.era)) f.era = '';
+  ui.relicPool = names; // before the era, for the counts on the era tabs
   if (f.era) names = names.filter((r) => DATA.relics[r].era === f.era);
   // Search matches the relic's name or anything it drops ("loki" finds relics with Loki Prime parts).
   if (q) names = names.filter((r) => norm(r).includes(q) || DATA.relics[r].rewards.some((w) => norm(w.item).includes(q)));
@@ -504,8 +554,9 @@ VIEWS.relics = () => {
   const cmp = byGoal ? (a, b) => value(b) - value(a) : sorters[f.sort] ?? sorters.name;
   names.sort((a, b) => cmp(a, b) || a.localeCompare(b, 'en', { numeric: true }));
   const total = Object.keys(state.relics).length;
-  const eras = [...new Set(Object.keys(state.relics).map((r) => DATA.relics[r].era))].sort((a, b) => eraRank(a) - eraRank(b));
-  const eraCount = (era) => sum(Object.keys(state.relics).filter((r) => DATA.relics[r].era === era).map(relicTotal));
+  const eraN = countBy(ui.relicPool, (r) => DATA.relics[r].era);
+  const eraTabs = [...new Set(Object.keys(state.relics).map((r) => DATA.relics[r].era))].sort((a, b) => eraRank(a) - eraRank(b)).map((e) => [e, e, eraN.get(e) ?? 0]);
+  if (ui.relicOpen && !state.relics[ui.relicOpen]) ui.relicOpen = null;
 
   return `
     ${head('Relics', 'Every relic you own, by refinement. Parts your wishlist still needs are highlighted in blue. Each card shows, per opening, your chance at a wanted part, the average plat and the average ducats, at Intact and Radiant, and what refining adds per 100 Void Traces.')}
@@ -515,38 +566,20 @@ VIEWS.relics = () => {
       <input type="number" name="qty" min="1" value="1" aria-label="Quantity">
       <button class="primary">Add</button>
     </form>
+    ${catTabs('relic-era', 'era', f.era ?? '', eraTabs, ui.relicPool.length)}
     <div class="toolbar">
       ${searchSuggest(`<input class="grow" type="search" placeholder="Search relics or what they drop" value="${esc(f.q ?? '')}" data-input="relic-q" data-focus="relic-q" autocomplete="off">`, [...Object.keys(state.relics), ...Object.keys(state.relics).flatMap((r) => DATA.relics[r].rewards.map((w) => w.item))], f.q)}
-      <label class="field">Show<select data-change="relic-filter">
-        ${[['all', 'All relics'], ['wanted', 'Has parts I need'], ['vaulted', 'Vaulted only']].map(([v, l]) => `<option value="${v}"${f.filter === v ? ' selected' : ''}>${l}</option>`).join('')}
-      </select></label>
-      <label class="field">Type<select data-change="relic-era">
-        <option value="">All types</option>
-        ${eras.map((e) => `<option value="${esc(e)}"${f.era === e ? ' selected' : ''}>${esc(e)} (${eraCount(e)})</option>`).join('')}
-      </select></label>
-      <label class="field">Sort by<select data-change="relic-sort">
-        ${[
-          ['wanted', 'Wanted'],
-          ['plat', 'Plat'],
-          ['ducats', 'Ducats'],
-          ['wanted-up', 'Wanted upgrade'],
-          ['plat-up', 'Plat upgrade'],
-          ['ducats-up', 'Ducats upgrade'],
-          ['price', 'Relic price'],
-          ['top', 'Best drop'],
-          ['count', 'Quantity'],
-          ['name', 'Name'],
-        ].map(([v, l]) => `<option value="${v}"${f.sort === v ? ' selected' : ''}>${l}</option>`).join('')}
-      </select></label>
-
-      <span class="spacer"></span>
-      <span class="muted small">${names.length} of ${total} relics shown</span>
+      ${chipToggle('relic-chip', 'wanted', f.wanted || f.filter === 'wanted', 'Has wanted parts')}
+      ${chipToggle('relic-chip', 'farmable', f.farmable, 'Dropping now')}
+      ${chipToggle('relic-chip', 'vaulted', f.vaulted || f.filter === 'vaulted', 'Vaulted')}
+      ${sortField('relic-sort', 'sort', f.sort, [['plat', 'Plat per opening'], ['wanted', 'Wanted chance'], ['ducats', 'Ducats per opening'], ['wanted-up', 'Wanted: refining gain'], ['plat-up', 'Plat: refining gain'], ['ducats-up', 'Ducats: refining gain'], ['price', 'Relic price'], ['top', 'Best drop'], ['count', 'How many'], ['name', 'Name']])}
+      <span class="muted small tb-count">${names.length} of ${total} relics</span>
       ${names.length ? `<button class="small danger" data-action="relics-remove-shown">${names.length === total ? `Remove all ${total}` : `Remove these ${names.length}`}</button>` : ''}
     </div>
     ${
       names.length
-        ? ((pg) => `<div class="grid cards">${pg.items.map((r) => relicCard(r, need)).join('')}</div>${pg.more}`)(page('relics', names, f))
-        : `<div class="empty">${total ? 'No relic matches this filter.' : 'No relics yet. Add one above or bulk paste a list in Data.'}</div>`
+        ? ((pg) => `<div class="relic-grid">${pg.items.map((r) => relicTile(r, need) + (r === ui.relicOpen ? relicDetail(r, need) : '')).join('')}</div>${pg.more}`)(page('relics', names, f))
+        : `<div class="empty">${total ? 'No relic matches these filters.' : 'No relics yet. Add one above or bulk paste a list in Data.'}</div>`
     }
     <p class="small muted" style="margin-top:14px">“Vaulted” means the relic is not in any mission or bounty drop table today. Relics from Prime Resurgence (Varzia) also show as vaulted.</p>`;
 };
@@ -585,6 +618,14 @@ ACTIONS['relics-remove-shown'] = async () => {
 };
 CHANGES['relic-filter'] = (el) => {
   ui.relics.filter = el.value;
+  render();
+};
+CHANGES['relic-chip'] = (el) => {
+  const f = ui.relics;
+  if (f.filter === el.dataset.key) f.filter = 'all';
+  f[el.dataset.key] = el.checked;
+  if (el.checked && el.dataset.key === 'vaulted') f.farmable = false;
+  if (el.checked && el.dataset.key === 'farmable') f.vaulted = false;
   render();
 };
 CHANGES['relic-era'] = (el) => {
