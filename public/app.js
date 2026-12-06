@@ -114,8 +114,10 @@ const emptyState = () => ({
   wishlist: [],
   mastered: {},
   mods: {}, // mod name -> rank of your copy (0 counts: you own it unranked)
-  modSpares: {}, // mod name -> extra copies beyond that one, unranked (what you could sell)
-  arcanes: {}, // arcane name -> copies you own, shared by every build (rank n takes (n+1)(n+2)/2)
+  modSpares: {}, // mod name -> { rank: count } copies beyond yours, kept per rank (what you could sell)
+  arcanes: {}, // arcane name -> rank of your copy, shared by every build like a mod (0 counts)
+  arcSpares: {}, // arcane name -> { rank: count } copies beyond yours
+  arcV: 2, // arcanes hold a rank since 2026-12-06 (they held copies before)
   builds: [],
   wallet: {}, // { endo, credits }
   settings: { ducatRatio: 10 },
@@ -143,8 +145,11 @@ function sanitize(raw) {
     if (r == null || r === '' || !(Number(r) >= 0) || (MODS && !MODS.mods[name])) continue;
     s.mods[name] = Math.min(Math.floor(Number(r)), MODS?.mods[name]?.max ?? 99);
   }
-  for (const [name, n] of Object.entries(raw.modSpares ?? {})) {
-    if (Number(n) > 0 && (!MODS || MODS.mods[name])) s.modSpares[name] = Math.min(Math.floor(Number(n)), 999);
+  // Spares are kept per rank since 2026-12-06 (Danilo): a plain number from before is unranked spares.
+  for (const [name, v] of Object.entries(raw.modSpares ?? {})) {
+    if (MODS && !MODS.mods[name]) continue;
+    const by = cleanSpares(typeof v === 'object' ? v : { 0: v }, MODS?.mods[name]?.max ?? 99);
+    if (by) s.modSpares[name] = by;
   }
   s.builds = (Array.isArray(raw.builds) ? raw.builds : []).map(cleanBuild).filter(Boolean);
   // Every build has a name (Danilo, 2026-12-06): unnamed ones get their item and a number.
@@ -155,8 +160,38 @@ function sanitize(raw) {
         if (a?.name && Number(a.have) > 0) acc[a.name] = (acc[a.name] ?? 0) + Number(a.have);
         return acc;
       }, {});
-  for (const [name, n] of Object.entries(arcSrc)) {
-    if (Number(n) > 0 && (!MODS || MODS.arcanes[name])) s.arcanes[name] = Math.min(Math.floor(Number(n)), 9999);
+  // Since 2026-12-06 an arcane is your copy at a rank plus spares per rank, one copy serving every
+  // build (Danilo). Older saves held copies: the most copies make your rank, the rest become spares
+  // at the highest ranks they make.
+  const newArc = raw.arcV === 2;
+  for (const [name, v] of Object.entries(arcSrc)) {
+    const info = MODS?.arcanes[name];
+    if (MODS && !info) continue;
+    const max = info?.max ?? 5;
+    if (newArc) {
+      if (v == null || v === '' || !(Number(v) >= 0)) continue;
+      s.arcanes[name] = Math.min(Math.floor(Number(v)), max);
+      continue;
+    }
+    let left = Math.floor(Number(v));
+    if (!(left > 0)) continue;
+    const take = () => {
+      const r = Math.min(arcaneRankOf(left), max);
+      left -= arcaneCopies(r);
+      return r;
+    };
+    s.arcanes[name] = take();
+    const sp = {};
+    while (left > 0) {
+      const r = take();
+      sp[r] = (sp[r] ?? 0) + 1;
+    }
+    if (Object.keys(sp).length) s.arcSpares[name] = sp;
+  }
+  for (const [name, v] of Object.entries(newArc ? raw.arcSpares ?? {} : {})) {
+    if (MODS && !MODS.arcanes[name]) continue;
+    const by = cleanSpares(v, MODS?.arcanes[name]?.max ?? 5);
+    if (by) s.arcSpares[name] = by;
   }
   for (const k of ['endo', 'credits']) if (Number(raw.wallet?.[k]) > 0) s.wallet[k] = Math.floor(Number(raw.wallet[k]));
   s.wishlist = [...new Set((Array.isArray(raw.wishlist) ? raw.wishlist : []).filter((n) => DATA.sets[n]))];
@@ -301,9 +336,9 @@ function homeSteps() {
     { tab: 'mastery', title: 'Mark what you have mastered', done: mastered > 0, have: `${fmtNum(mastered)} items`,
       how: 'Screenshot Profile → Equipment (MAX RANK tiles count) for <a href="#data">Data</a>, or use the bulk buttons in Mastery for a quick first fill.' },
     { tab: 'mods', title: 'Add your mods', done: mods > 0, have: `${fmtNum(mods)} mods`,
-      how: 'In Data, pick Mods and paste your collection one mod per line, like <code>Serration R10</code> or <code>Vitality x3</code>. Spare copies then show up in the Market tab.' },
+      how: 'In Data, pick Mods and paste your collection one mod per line, like <code>Serration R10</code> or <code>Vitality R0 x3</code>. The highest rank is your copy, the rest are spares at their ranks, and spares show up in the Market tab.' },
     { tab: 'arcanes', title: 'Add your arcanes', done: Object.keys(state.arcanes).length > 0, have: `${Object.keys(state.arcanes).length} arcanes`,
-      how: 'In Data, pick Arcanes and paste them one per line, like <code>Arcane Energize R5</code> or <code>Molt Augmented x7</code>. Builds take the copies their ranks need, and spare copies show up in the Market tab.' },
+      how: 'In Data, pick Arcanes and paste them one per line, like <code>Arcane Energize R5</code> or <code>Molt Augmented R0 x7</code>. One copy serves every build, like mods, and spares show up in the Market tab.' },
     { tab: 'builds', title: 'Plan your builds', done: state.builds.length > 0, have: `${state.builds.length} builds`,
       how: 'Start a build for a frame or weapon and drag mods into its slots. It shows the Endo, Forma, arcanes and mods still missing.' },
     { tab: 'data', title: 'Keep a backup', done: synced, have: 'sync on',
@@ -818,7 +853,8 @@ function getLines(part) {
   const pc = `${Math.round(c.sure * 100)}%`;
   const out = [];
   const tag = getTag(c);
-  const mark = (k) => (tag?.line === k ? `<span class="best">${GET_WORD[tag.word]}</span>` : '');
+  // Each word has its own colour (Danilo, 2026-12-06): Buy green, Crack gold, Farm blue, Relics violet.
+  const mark = (k) => (tag?.line === k ? `<span class="best w-${tag.word}">${GET_WORD[tag.word]}</span>` : '');
   if (c.own.n)
     out.push(`<div class="get own">${mark('own')}You own <b>${c.own.n}</b> relic${c.own.n > 1 ? 's' : ''} that can drop it: <b>${fmtPct(c.own.chance * 100)}</b> chance from those alone.${c.best === 'own' ? ` That is past ${pc}, so just crack them.` : tag?.word === 'crack' ? ' Crack them first, then get the rest the cheapest way below.' : ' Buying the part is still cheaper than relics.'}</div>`);
   if (c.best === 'own') return out.join('');
@@ -943,7 +979,7 @@ VIEWS.wishlist = () => {
     <p class="small muted" style="margin:-4px 0 12px">Each missing part compares buying it, buying relics and farming relics, in plat: enough relics to get it with
       <select data-change="relic-sure" aria-label="Certainty">${[80, 90, 95].map((v) => `<option value="${v}"${Math.round(relicSure() * 100) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select>
       certainty, ${CRACK_MIN} min to open each, and your time at what your best farm earns (Market, Where to farm). Hover a line for its numbers.<br>
-      The green tag says what to do: <span class="best-key">Buy</span> the part, <span class="best-key">Crack</span> the relics you own (relics beat buying it), or when you own none, <span class="best-key">Farm</span> the relics or buy <span class="best-key">Relics</span>, whichever is cheaper.</p>
+      The coloured tag says what to do: <span class="best-key w-part">Buy</span> the part, <span class="best-key w-crack">Crack</span> the relics you own (relics beat buying it), or when you own none, <span class="best-key w-farm">Farm</span> the relics or buy <span class="best-key w-relics">Relics</span>, whichever is cheaper.</p>
     ${
       state.wishlist.length
         ? `<div class="toolbar">
@@ -1049,6 +1085,36 @@ const CREDITS_PER_ENDO = 48.3;
 const endoTo = (mod, rank) => 10 * (ENDO_FACTOR[MODS?.mods[mod]?.r] ?? 0) * (2 ** Math.max(0, rank) - 1);
 // Fusing arcanes: rank n takes 1 + 2 + … + (n + 1) copies, 21 for rank 5 and 10 for rank 3.
 const arcaneCopies = (rank) => ((rank + 1) * (rank + 2)) / 2;
+// Rank that many copies fuse into: rank n takes (n+1)(n+2)/2, so −1 with none.
+const arcaneRankOf = (have) => Math.floor((Math.sqrt(8 * have + 1) - 3) / 2);
+// Spare copies per rank ({ rank: count }), for mods (state.modSpares) and arcanes (state.arcSpares).
+function cleanSpares(v, max) {
+  if (!v || typeof v !== 'object') return null;
+  const out = {};
+  for (const [r, n] of Object.entries(v)) if (Number(r) >= 0 && Number(r) <= max && Number(n) > 0) out[Math.floor(Number(r))] = Math.min(Math.floor(Number(n)), 999);
+  return Object.keys(out).length ? out : null;
+}
+const sparesOf = (kind, name) => (kind === 'arc' ? state.arcSpares : state.modSpares)[name] ?? {};
+const spareTotal = (by) => sum(Object.values(by ?? {}));
+function setSpare(kind, name, rank, n) {
+  const all = kind === 'arc' ? state.arcSpares : state.modSpares;
+  const by = { ...(all[name] ?? {}) };
+  if (n > 0) by[rank] = Math.min(Math.floor(n), 999);
+  else delete by[rank];
+  if (Object.keys(by).length) all[name] = by;
+  else delete all[name];
+}
+// Copies from a list or an Add field: with what you had (unless replace), the highest rank becomes
+// your copy and the rest are spares at their ranks.
+function addCopies(kind, name, copies, replace = false) {
+  const own = kind === 'arc' ? state.arcanes : state.mods;
+  const all = replace ? [] : [...(own[name] != null ? [own[name]] : []), ...Object.entries(sparesOf(kind, name)).flatMap(([r, n]) => Array(n).fill(Number(r)))];
+  all.push(...copies);
+  all.sort((a, b) => b - a);
+  own[name] = all.shift();
+  delete (kind === 'arc' ? state.arcSpares : state.modSpares)[name];
+  for (const r of all) setSpare(kind, name, r, (sparesOf(kind, name)[r] ?? 0) + 1);
+}
 const modRank = (mod) => state.mods[mod]; // undefined when you do not own it
 const buildCat = (b) => MODS?.items[b.item]?.c ?? 'Warframe';
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -1348,30 +1414,19 @@ function statsPanel(b) {
 }
 
 const modDone = (m) => (modRank(m.name) ?? -1) >= m.rank;
-// Your arcane copies are shared: each build that uses an arcane takes the copies its rank needs, in
-// build order, until they run out. arcHave(b, a) is what this build gets.
-function arcaneAlloc() {
-  const left = { ...state.arcanes };
-  const out = new Map();
-  for (const b of state.builds)
-    for (const a of b.arcanes) {
-      const take = Math.min(left[a.name] ?? 0, arcaneCopies(a.rank));
-      left[a.name] = (left[a.name] ?? 0) - take;
-      out.set(`${b.id}|${a.name}`, take);
-    }
-  return { out, left };
-}
-const arcHave = (b, a) => arcaneAlloc().out.get(`${b.id}|${a.name}`) ?? 0;
-const arcaneDone = (b, a) => arcHave(b, a) >= arcaneCopies(a.rank);
+// One copy of an arcane serves every build, like a mod (Danilo, 2026-12-06): a build's arcane is
+// done when your copy reaches the rank the build wants. arcRank is your copy's rank, null if none.
+const arcRank = (name) => state.arcanes[name] ?? null;
+const arcaneDone = (b, a) => (arcRank(a.name) ?? -1) >= a.rank;
 const modEndoLeft = (name, rank) => Math.max(0, endoTo(name, rank) - endoTo(name, modRank(name) ?? 0));
 
 // What is done out of what the build needs, counting each mod, arcane, shard, Forma and the
-// Reactor or Catalyst as one step (arcanes count their copies as a fraction).
+// Reactor or Catalyst as one step.
 function buildProgress(b) {
   const forma = formaNeeded(b);
   const steps = [
     ...b.mods.map((m) => (modDone(m) ? 1 : 0)),
-    ...b.arcanes.map((a) => Math.min(1, arcHave(b, a) / arcaneCopies(a.rank))),
+    ...b.arcanes.map((a) => (arcaneDone(b, a) ? 1 : 0)),
     ...b.shards.map((s) => (s.done ? 1 : 0)),
     ...(b.potato ? [b.potato === 'done' ? 1 : 0] : []),
   ];
@@ -1381,7 +1436,7 @@ function buildProgress(b) {
 // Everything still to find across all builds.
 function buildNeeds(list = state.builds) {
   const mods = new Map(); // name -> { rank, builds }
-  const arcanes = new Map(); // name -> { short, builds }
+  const arcanes = new Map(); // name -> { rank, builds } the highest rank a build wants, when yours is short of it
   const shards = new Map(); // "Tauforged Crimson" -> count
   let forma = 0;
   const potatoes = {};
@@ -1394,10 +1449,9 @@ function buildNeeds(list = state.builds) {
       mods.set(m.name, e);
     }
     for (const a of b.arcanes) {
-      const short = Math.max(0, arcaneCopies(a.rank) - arcHave(b, a));
-      if (!short) continue;
-      const e = arcanes.get(a.name) ?? { short: 0, builds: [] };
-      e.short += short;
+      if (arcaneDone(b, a)) continue;
+      const e = arcanes.get(a.name) ?? { rank: 0, builds: [] };
+      e.rank = Math.max(e.rank, a.rank);
       e.builds.push(label);
       arcanes.set(a.name, e);
     }
@@ -1596,8 +1650,8 @@ function showArcZoom(fig) {
   const name = fig.dataset.arc;
   const info = MODS?.arcanes[name];
   if (!info) return;
-  const have = state.arcanes[name] ?? 0;
-  const rank = have ? Math.min(arcaneRankOf(have), info.max) : info.max;
+  const have = arcRank(name);
+  const rank = have ?? info.max;
   const p = ARCPRICES?.[name];
   const price = (e) => (e ? e.sell ?? e.sellMed : null);
   const market = p ? [price(p.r0) != null && `${fmtP(price(p.r0))} unranked`, price(p.top) != null && `${fmtP(price(p.top))} maxed`].filter(Boolean).join(' · ') : '';
@@ -1611,7 +1665,7 @@ function showArcZoom(fig) {
     </div>
     <div class="zoom-info">
       <div>${RARITY_NAME[info.r] ?? ''} ${esc(info.t)} arcane · max R${info.max}</div>
-      <div>${have ? `You have ${fmtNum(have)} cop${have === 1 ? 'y' : 'ies'}, rank ${Math.min(arcaneRankOf(have), info.max)}` : '<span class="miss">Not in your arcanes</span>'}</div>
+      <div>${have == null ? '<span class="miss">Not in your arcanes</span>' : `Your copy R${have}${spareText('arc', name)}`}</div>
       ${market ? `<div>Market: ${market}</div>` : ''}
     </div>`;
   placeZoom(fig);
@@ -1641,7 +1695,7 @@ function showZoom(card) {
   zoomEl.innerHTML = `${modCard(name, { have, target, cost: num(card.dataset.cost), pol: card.dataset.pol || null, full: true })}
     <div class="zoom-info">
       <div>${RARITY_NAME[info.r]} ${esc(info.t)} mod · ${polLabel(info.p)} · max R${info.max}</div>
-      <div>${have == null ? '<span class="miss">Not in your mods</span>' : `Your copy R${have}${state.modSpares[name] ? ` + ${state.modSpares[name]} spare` : ''}`}${target != null && target !== have ? ` · shown at R${target}` : ''}</div>
+      <div>${have == null ? '<span class="miss">Not in your mods</span>' : `Your copy R${have}${spareText('mod', name)}`}${target != null && target !== have ? ` · shown at R${target}` : ''}</div>
       ${market ? `<div>Market: ${market}</div>` : ''}
     </div>`;
   placeZoom(card);
@@ -1749,9 +1803,7 @@ function slotEditor(b) {
   </div>`;
 }
 
-// Rank an arcane reaches with the copies you have: rank n takes (n+1)(n+2)/2, so −1 with none.
-const arcaneRankOf = (have) => Math.floor((Math.sqrt(8 * have + 1) - 3) / 2);
-// Diamonds like the game's: filled up to the rank your copies make, outlined up to the target.
+// Diamonds like the game's: filled up to your copy's rank, outlined up to the target.
 const diamonds = (have, target, max) =>
   `<span class="diamonds">${Array.from({ length: max }, (_, i) => `<i class="${i < have ? 'have' : i < target ? 'want' : ''}"></i>`).join('')}</span>`;
 
@@ -1763,18 +1815,16 @@ function arcaneSlot(b, i) {
     return `<button type="button" class="arc-slot empty${sel}" data-action="build-select" data-key="${key}" data-slot-drop="${key}" aria-label="Arcane slot ${i + 1}, empty">
       <span class="plus">+</span><span class="slot-label">Arcane</span></button>`;
   const info = MODS.arcanes[a.name];
-  const have = arcHave(b, a);
-  const got = Math.min(arcaneRankOf(have), info.max);
-  const need = arcaneCopies(a.rank);
-  return `<button type="button" class="arc-slot${have ? '' : ' missing'}${sel}" data-action="build-select" data-key="${key}" data-slot-drop="${key}" title="${esc(`${a.name}: ${have} of ${need} copies for rank ${a.rank}`)}">
+  const got = arcRank(a.name);
+  return `<button type="button" class="arc-slot${got == null ? ' missing' : ''}${sel}" data-action="build-select" data-key="${key}" data-slot-drop="${key}" title="${esc(`${a.name}: ${got == null ? 'not owned' : `yours is R${got}`}, this build wants R${a.rank}`)}">
     ${arcFig(info)}
     <span class="arc-name">${esc(a.name)}</span>
-    ${diamonds(got, a.rank, info.max)}
-    ${have < need ? `<span class="mod-flag${have ? '' : ' miss'}">${have ? `${have}/${need}` : 'Find'}</span>` : ''}
+    ${diamonds(got ?? -1, a.rank, info.max)}
+    ${got == null ? '<span class="mod-flag miss">Find</span>' : got < a.rank ? `<span class="mod-flag">R${got}→${a.rank}</span>` : ''}
   </button>`;
 }
 
-// The panel for a clicked arcane slot: copies you have, target rank, where it drops.
+// The panel for a clicked arcane slot: your copy's rank, the build's rank, where it drops.
 function arcaneEditor(b, i) {
   const a = b.arcanes[i];
   const cat = buildCat(b);
@@ -1788,9 +1838,8 @@ function arcaneEditor(b, i) {
         <button class="primary small">Put here</button></form>`)}</div>
     </div>`;
   const info = MODS.arcanes[a.name];
-  const need = arcaneCopies(a.rank);
-  const have = arcHave(b, a);
-  const owned = state.arcanes[a.name] ?? 0;
+  const got = arcRank(a.name);
+  const have = got != null;
   return `<div class="slot-editor">
     <div class="me-head">
       ${arcFig(info, 'arc-sm')}
@@ -1801,10 +1850,10 @@ function arcaneEditor(b, i) {
       <button class="small danger" data-action="build-arc-remove" data-name="${esc(a.name)}">Remove</button>
       ${close}
     </div>
-    ${have < need ? `<div class="me-find small"><b>Where to find it</b> ${whereFrom({ ...info, w: null })}</div>` : ''}
+    ${!have ? `<div class="me-find small"><b>Where to find it</b> ${whereFrom({ ...info, w: null })}</div>` : ''}
     <div class="me-grid">
-      ${field('Copies you own', `${have >= need ? '<b class="ok">Enough for this build</b>' : `this build: ${fmtNum(have)} of ${fmtNum(need)}`}${owned > have ? ` · shared with your other builds and the <a href="#arcanes">Arcanes</a> tab` : ''}`, `<input type="number" min="0" step="1" value="${owned}" data-change="build-arc-have" data-name="${esc(a.name)}" data-focus="build-arc-have:${esc(b.id)}:${esc(a.name)}" style="width:90px">`)}
-      ${field('Rank for this build', `${fmtNum(need)} copies`, rankPicker(a.rank, info.max, 'build-arc-rank', a.name))}
+      ${field('Your copy', `shared by every build · ${got != null && got >= a.rank ? '<b class="ok">enough for this build</b>' : `${fmtNum(arcaneCopies(a.rank) - (got == null ? 0 : arcaneCopies(got)))} more copies to fuse`}`, rankPicker(got, info.max, 'arc-rank-set', a.name, true))}
+      ${field('Rank for this build', `${fmtNum(arcaneCopies(a.rank))} copies fused`, rankPicker(a.rank, info.max, 'build-arc-rank', a.name))}
     </div>
   </div>`;
 }
@@ -2047,7 +2096,7 @@ function modsCollection() {
               const have = modRank(n);
               const uses = need.get(n);
               return `<div class="coll-item">${modCard(n, { have, target: uses?.rank ?? null })}
-                  ${modCtl(n, info, have, uses)}
+                  ${ownCtl('mod', n, info, have)}
                 </div>`;
             })
             .join('')}</div>${pg.more}`
@@ -2062,17 +2111,13 @@ CHANGES['mods-filter'] = (el) => {
   ui.mods[el.dataset.key] = el.type === 'checkbox' ? el.checked : el.value;
   render();
 };
+// Add field: "Vitality", "Serration R10", "Vitality R3 x2". Adds copies to what you have: the
+// highest rank is your copy, the rest are spares.
 FORMS['mods-add'] = (form, fd) => {
-  const { part, rank } = parseBuildLine(String(fd.get('name') ?? ''));
-  if (part?.kind !== 'mod') return toast(`No mod called “${fd.get('name')}”`);
-  state.mods[part.name] = Math.min(rank ?? 0, MODS.mods[part.name].max);
-  buildSave(`${part.name}: rank ${state.mods[part.name]}`);
-};
-CHANGES['mod-spare'] = (el) => {
-  const n = clampInt(el.value, 0, 999);
-  if (n) state.modSpares[el.dataset.name] = n;
-  else delete state.modSpares[el.dataset.name];
-  buildSave(`${el.dataset.name}: ${n} spare`);
+  const m = parseModLine(String(fd.get('name') ?? ''));
+  if (!m) return toast(`No mod called “${fd.get('name')}”`);
+  addCopies('mod', m.name, Array(m.count).fill(m.rank));
+  buildSave(`${m.name}: R${state.mods[m.name]}${spareText('mod', m.name)}`);
 };
 // One line of a pasted mod list: "Serration R10", "Vitality x3", "3x Redirection", "Stretch R5 x2".
 function parseModLine(line) {
@@ -2093,9 +2138,10 @@ function parseModLine(line) {
   const part = resolveBuildPart(text);
   return part?.kind === 'mod' ? { name: part.name, rank: Math.min(rank, MODS.mods[part.name].max), count: Math.max(1, count) } : null;
 }
-// A pasted mod list: each listed mod is set, the highest rank is your copy, the others spares.
+// A pasted mod list: each listed mod is set, the highest rank is your copy, the others spares at
+// their own ranks.
 function applyModList(text) {
-  const seen = new Map(); // name -> { rank, count }
+  const seen = new Map(); // name -> ranks of every copy listed
   const unmatched = [];
   for (const line of text.split('\n').filter((l) => l.trim())) {
     const m = parseModLine(line);
@@ -2103,66 +2149,96 @@ function applyModList(text) {
       unmatched.push(line.trim());
       continue;
     }
-    const e = seen.get(m.name) ?? { rank: 0, count: 0 };
-    seen.set(m.name, { rank: Math.max(e.rank, m.rank), count: e.count + m.count });
+    seen.set(m.name, [...(seen.get(m.name) ?? []), ...Array(m.count).fill(m.rank)]);
   }
   const matched = [];
-  for (const [name, { rank, count }] of seen) {
-    state.mods[name] = rank;
-    if (count > 1) state.modSpares[name] = count - 1;
-    else delete state.modSpares[name];
-    matched.push(`${name} → R${rank}${count > 1 ? `, ${count - 1} spare${count > 2 ? 's' : ''}` : ''}`);
+  for (const [name, ranks] of seen) {
+    addCopies('mod', name, ranks, true);
+    matched.push(`${name} → R${state.mods[name]}${spareText('mod', name)}`);
   }
   return { matched, unmatched };
 }
-// The controls under a card in the Mods tab: two labelled steppers, rank and spare copies, the
-// builds using it, and a labelled Remove. A mod you do not own gets I have it and where to find it.
-function modCtl(n, info, have, uses) {
-  const nm = esc(n);
-  // Always one line, empty when no build uses it, so every card's controls sit at the same height.
-  const usedBy = `<div class="mod-uses"${uses ? ` title="${esc(uses.builds.join(', '))}"` : ''}>${uses ? `Used by ${esc(uses.builds.join(', '))}${uses.rank > (have ?? -1) ? ` · wants R${uses.rank}` : ''}` : '&nbsp;'}</div>`;
-  if (have == null)
-    return `${usedBy}<div class="mod-ctl not-owned">
-      <button class="small primary" data-action="mod-got" data-name="${nm}">I have it</button>
-      ${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where to get it ↗</a>` : ''}
-    </div>`;
-  const spare = state.modSpares[n] ?? 0;
-  const step = (k, d, on, label) => `<button class="st-btn" data-action="mod-step" data-k="${k}" data-d="${d}" data-name="${nm}" ${on ? '' : 'disabled'} aria-label="${label}">${d > 0 ? '+' : '−'}</button>`;
-  return `${usedBy}<div class="mod-ctl">
-    <div class="stepper" title="Rank of your copy">
-      ${step('rank', -1, have > 0, 'Rank down')}
-      <span class="st-val"><small>Rank</small><b>${have}<span class="muted">/${info.max}</span></b></span>
-      ${step('rank', 1, have < info.max, 'Rank up')}
-      ${have < info.max ? `<button class="st-max" data-action="mod-max" data-name="${nm}" title="Set to max rank">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
-    </div>
-    <div class="stepper" title="Extra copies beyond the one you use, unranked. They show in the Market tab.">
-      ${step('spare', -1, spare > 0, 'One spare less')}
-      <span class="st-val"><small>Spares</small><input class="st-in" type="number" min="0" max="999" step="1" value="${spare}" data-change="mod-spare" data-name="${nm}" data-focus="spare:${nm}" aria-label="Spare copies of ${nm}"></span>
-      ${step('spare', 1, true, 'One spare more')}
-      <button class="st-x" data-action="mod-forget" data-name="${nm}" title="Remove from your mods" aria-label="Remove ${nm} from your mods">✕</button>
-    </div>
+// Spares by rank as words: " · spares 3×R0, 1×R5".
+const spareText = (kind, name) => {
+  const by = Object.entries(sparesOf(kind, name)).sort((a, b) => a[0] - b[0]);
+  return by.length ? ` · spares ${by.map(([r, n]) => `${n}×R${r}`).join(', ')}` : '';
+};
+// Spare copies under a card, one chip per rank (Danilo's pick on 2026-12-06): − count ×Rn +, the count
+// typeable, then + Spare to add one at any rank (it opens the ranks to pick). kind is 'mod' or 'arc'.
+function sparesRow(kind, name, max) {
+  const nm = esc(name);
+  const by = Object.entries(sparesOf(kind, name)).sort((a, b) => a[0] - b[0]);
+  const open = ui.spareAdd?.kind === kind && ui.spareAdd.name === name;
+  const chip = ([r, n]) => `<span class="spare-chip" title="${n} spare cop${n === 1 ? 'y' : 'ies'} at rank ${r}">
+      <button class="sc-btn" data-action="spare-step" data-kind="${kind}" data-name="${nm}" data-rank="${r}" data-d="-1" aria-label="One spare less at R${r}">−</button>
+      <input class="sc-in" type="number" min="0" max="999" step="1" value="${n}" data-change="spare-set" data-kind="${kind}" data-name="${nm}" data-rank="${r}" data-focus="spare:${kind}:${nm}:${r}" aria-label="Spares of ${nm} at R${r}"><span class="sc-r">R${r}</span>
+      <button class="sc-btn" data-action="spare-step" data-kind="${kind}" data-name="${nm}" data-rank="${r}" data-d="1" aria-label="One spare more at R${r}">+</button>
+    </span>`;
+  return `<div class="spares-row">
+    <span class="sr-label">Spares</span>
+    ${by.map(chip).join('')}
+    <button class="sc-add${open ? ' on' : ''}" data-action="spare-open" data-kind="${kind}" data-name="${nm}" title="Add a spare copy at a rank" aria-expanded="${open}">+ Spare</button>
+    ${open ? `<div class="sc-pick" role="group" aria-label="Rank of the spare">${Array.from({ length: max + 1 }, (_, r) => `<button class="rk" data-action="spare-add" data-kind="${kind}" data-name="${nm}" data-rank="${r}">R${r}</button>`).join('')}</div>` : ''}
   </div>`;
 }
-ACTIONS['mod-step'] = (el) => {
-  const n = el.dataset.name;
-  const d = Number(el.dataset.d);
-  if (el.dataset.k === 'rank') {
-    state.mods[n] = Math.max(0, Math.min(MODS.mods[n].max, (state.mods[n] ?? 0) + d));
-    buildSave(`${n}: rank ${state.mods[n]}`);
-  } else {
-    const v = Math.max(0, (state.modSpares[n] ?? 0) + d);
-    if (v) state.modSpares[n] = v;
-    else delete state.modSpares[n];
-    buildSave(`${n}: ${v} spare${v === 1 ? '' : 's'}`);
-  }
+ACTIONS['spare-open'] = (el) => {
+  const k = { kind: el.dataset.kind, name: el.dataset.name };
+  ui.spareAdd = ui.spareAdd?.kind === k.kind && ui.spareAdd.name === k.name ? null : k;
+  render();
 };
-ACTIONS['mod-got'] = (el) => {
-  state.mods[el.dataset.name] = 0;
+ACTIONS['spare-add'] = (el) => {
+  const { kind, name, rank } = el.dataset;
+  setSpare(kind, name, Number(rank), (sparesOf(kind, name)[rank] ?? 0) + 1);
+  ui.spareAdd = null;
+  buildSave(`${name}: one spare at R${rank}`);
+};
+ACTIONS['spare-step'] = (el) => {
+  const { kind, name, rank } = el.dataset;
+  setSpare(kind, name, Number(rank), (sparesOf(kind, name)[rank] ?? 0) + Number(el.dataset.d));
+  buildSave(`${name}${spareText(kind, name) || ': no spares'}`);
+};
+CHANGES['spare-set'] = (el) => {
+  const { kind, name, rank } = el.dataset;
+  setSpare(kind, name, Number(rank), clampInt(el.value, 0, 999));
+  buildSave(`${name}${spareText(kind, name) || ': no spares'}`);
+};
+// The controls under a card in the Mods and Arcanes tabs: the rank of your copy as a stepper with
+// Max and ✕ (remove after a confirmation), then the spares by rank. One you do not own gets I have it and where to find it.
+function ownCtl(kind, n, info, have) {
+  const nm = esc(n);
+  if (have == null)
+    return `<div class="mod-ctl not-owned">
+      <button class="small primary" data-action="own-got" data-kind="${kind}" data-name="${nm}">I have it</button>
+      ${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where to get it ↗</a>` : ''}
+    </div>`;
+  const step = (d, on, label) => `<button class="st-btn" data-action="own-step" data-kind="${kind}" data-d="${d}" data-name="${nm}" ${on ? '' : 'disabled'} aria-label="${label}">${d > 0 ? '+' : '−'}</button>`;
+  return `<div class="mod-ctl">
+    <div class="stepper" title="Rank of your copy">
+      ${step(-1, have > 0, 'Rank down')}
+      <span class="st-val"><small>Rank</small><b>${have}<span class="muted">/${info.max}</span></b></span>
+      ${step(1, have < info.max, 'Rank up')}
+      ${have < info.max ? `<button class="st-max" data-action="own-max" data-kind="${kind}" data-name="${nm}" title="Set to max rank">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
+      <button class="st-x" data-action="${kind === 'arc' ? 'arc-forget' : 'mod-forget'}" data-name="${nm}" title="Remove from your ${kind === 'arc' ? 'arcanes' : 'mods'}" aria-label="Remove ${nm}">✕</button>
+    </div>
+    ${sparesRow(kind, n, info.max)}
+  </div>`;
+}
+const ownOf = (kind) => (kind === 'arc' ? state.arcanes : state.mods);
+const infoOf = (kind, n) => (kind === 'arc' ? MODS.arcanes : MODS.mods)[n];
+ACTIONS['own-step'] = (el) => {
+  const { kind, name } = el.dataset;
+  const own = ownOf(kind);
+  own[name] = Math.max(0, Math.min(infoOf(kind, name).max, (own[name] ?? 0) + Number(el.dataset.d)));
+  buildSave(`${name}: rank ${own[name]}`);
+};
+ACTIONS['own-max'] = (el) => {
+  const { kind, name } = el.dataset;
+  ownOf(kind)[name] = infoOf(kind, name).max;
+  buildSave(`${name}: max rank`);
+};
+ACTIONS['own-got'] = (el) => {
+  ownOf(el.dataset.kind)[el.dataset.name] = 0;
   buildSave(`${el.dataset.name}: rank 0`);
-};
-ACTIONS['mod-max'] = (el) => {
-  state.mods[el.dataset.name] = MODS.mods[el.dataset.name].max;
-  buildSave(`${el.dataset.name}: max rank`);
 };
 ACTIONS['mod-forget'] = async (el) => {
   if (!(await ask(`Remove ${el.dataset.name} from your mods? Its rank and spare copies go too.`, { ok: 'Remove', danger: true }))) return;
@@ -2173,14 +2249,14 @@ ACTIONS['mod-forget'] = async (el) => {
 };
 
 // ---- Arcanes -------------------------------------------------------------------
-// Your arcane collection, shared by every build like the mods (added 2026-12-05). Copies are counted
-// one by one, since ranks are only fused copies: rank n takes (n+1)(n+2)/2.
+// Your arcane collection, like the mods since 2026-12-06: your copy at a rank, shared by every build,
+// and spare copies per rank.
 const arcaneNeeds = () => {
-  const need = new Map(); // name -> { copies, builds }
+  const need = new Map(); // name -> { rank, builds } the highest rank any build wants
   for (const b of state.builds)
     for (const a of b.arcanes) {
-      const e = need.get(a.name) ?? { copies: 0, builds: [] };
-      e.copies += arcaneCopies(a.rank);
+      const e = need.get(a.name) ?? { rank: 0, builds: [] };
+      e.rank = Math.max(e.rank, a.rank);
       e.builds.push(`${buildLabel(b)} R${a.rank}`);
       need.set(a.name, e);
     }
@@ -2194,15 +2270,15 @@ function arcanesView() {
   const names = [...new Set([...Object.keys(state.arcanes), ...need.keys()])]
     .filter((n) => MODS.arcanes[n])
     .filter((n) => (!q || norm(n).includes(q)) && (!f.type || MODS.arcanes[n].t === f.type) && (!f.need || need.has(n)))
-    .sort((a, b) => !state.arcanes[a] - !state.arcanes[b] || a.localeCompare(b));
+    .sort((a, b) => (state.arcanes[a] == null) - (state.arcanes[b] == null) || a.localeCompare(b));
   const types = [...new Set(Object.values(MODS.arcanes).map((a) => a.t))].sort((x, y) => (ARC_GROUPS.indexOf(x) + 1 || 99) - (ARC_GROUPS.indexOf(y) + 1 || 99) || x.localeCompare(y));
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
   const pg = page('arcs', names, f);
   const owned = Object.keys(state.arcanes).length;
   return `
-    ${head('Arcanes', 'The arcanes you own, counted in copies and shared by every build: a build takes the copies its rank needs (21 for rank 5). Spare copies show up in the Market tab.')}
+    ${head('Arcanes', 'The arcanes you own: your copy at its rank, shared by every build that uses it, and spare copies at their own ranks. Spares show up in the Market tab.')}
     <form class="toolbar" data-form="arcs-add">
-      <input class="grow" name="name" list="dl-all-arcanes" placeholder="Add an arcane you own, e.g. Arcane Energize R5 or Arcane Grace x3" autocomplete="off" data-focus="arcs-add" required>
+      <input class="grow" name="name" list="dl-all-arcanes" placeholder="Add an arcane you own, e.g. Arcane Energize R5 or Arcane Grace R0 x3" autocomplete="off" data-focus="arcs-add" required>
       <button class="primary">Add</button>
     </form>
     <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="arcanes">Paste it in Data</a>.</p>
@@ -2217,29 +2293,15 @@ function arcanesView() {
         ? `<div class="arc-coll">${pg.items
             .map((n) => {
               const info = MODS.arcanes[n];
-              const have = state.arcanes[n] ?? 0;
+              const have = arcRank(n);
               const uses = need.get(n);
-              const rank = Math.min(arcaneRankOf(have), info.max);
-              const short = uses ? Math.max(0, uses.copies - have) : 0;
-              const nm = esc(n);
-              // Like a card in the Mods tab: the arcane, who uses it, one Copies stepper, ✕ to remove.
-              return `<div class="arc-item coll-item${have ? '' : ' missing'}">
+              // Like a card in the Mods tab: the arcane, then its rank and spares.
+              return `<div class="arc-item coll-item${have == null ? ' missing' : ''}">
                 ${arcFig(info)}
-                <b class="arc-name">${nm}</b>
+                <b class="arc-name">${esc(n)}</b>
                 <span class="small muted">${esc(info.t)} · max R${info.max}</span>
-                ${diamonds(rank, uses ? info.max : 0, info.max)}
-                <div class="mod-uses"${uses ? ` title="${esc(uses.builds.join(', '))}"` : ''}>${uses ? `Used by ${esc(uses.builds.join(', '))}${short ? ` · ${fmtNum(short)} short` : ''}` : '&nbsp;'}</div>
-                ${
-                  have
-                    ? `<div class="mod-ctl"><div class="stepper" title="Copies you own: ${arcaneCopies(info.max)} make a max rank one">
-                        <button class="st-btn" data-action="arc-step" data-name="${nm}" data-d="-1" aria-label="One copy less">−</button>
-                        <span class="st-val"><small>Copies</small><input class="st-in" type="number" min="0" max="9999" step="1" value="${have}" data-change="arc-have" data-name="${nm}" data-focus="arc:${nm}" aria-label="Copies of ${nm}" title="Makes rank ${rank}"></span>
-                        <button class="st-btn" data-action="arc-step" data-name="${nm}" data-d="1" aria-label="One copy more">+</button>
-                        ${have < arcaneCopies(info.max) ? `<button class="st-max" data-action="arc-max" data-name="${nm}" title="Set to the ${arcaneCopies(info.max)} copies of a max rank one">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
-                        <button class="st-x" data-action="arc-forget" data-name="${nm}" title="Remove from your arcanes" aria-label="Remove ${nm} from your arcanes">✕</button>
-                      </div></div>`
-                    : `<div class="mod-ctl not-owned"><button class="small primary" data-action="arc-step" data-name="${nm}" data-d="1">I have it</button>${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where to get it ↗</a>` : ''}</div>`
-                }
+                ${diamonds(have ?? -1, uses ? uses.rank : 0, info.max)}
+                ${ownCtl('arc', n, info, have)}
               </div>`;
             })
             .join('')}</div>${pg.more}`
@@ -2255,30 +2317,14 @@ CHANGES['arcs-filter'] = (el) => {
   ui.arcs[el.dataset.key] = el.type === 'checkbox' ? el.checked : el.value;
   render();
 };
-const setArcane = (name, n) => {
-  n = Math.max(0, Math.min(9999, Math.floor(n)));
-  if (n) state.arcanes[name] = n;
-  else delete state.arcanes[name];
-};
-CHANGES['arc-have'] = (el) => {
-  setArcane(el.dataset.name, clampInt(el.value, 0, 9999));
-  buildSave();
-};
-ACTIONS['arc-step'] = (el) => {
-  setArcane(el.dataset.name, (state.arcanes[el.dataset.name] ?? 0) + Number(el.dataset.d));
-  buildSave();
-};
 ACTIONS['arc-forget'] = async (el) => {
-  if (!(await ask(`Remove ${el.dataset.name} from your arcanes? All its copies go.`, { ok: 'Remove', danger: true }))) return;
+  if (!(await ask(`Remove ${el.dataset.name} from your arcanes? Its rank and spare copies go too.`, { ok: 'Remove', danger: true }))) return;
   checkpoint();
-  setArcane(el.dataset.name, 0);
+  delete state.arcanes[el.dataset.name];
+  delete state.arcSpares[el.dataset.name];
   buildSave(`${el.dataset.name} removed from your arcanes`, true);
 };
-ACTIONS['arc-max'] = (el) => {
-  setArcane(el.dataset.name, arcaneCopies(MODS.arcanes[el.dataset.name].max));
-  buildSave(`${el.dataset.name}: max rank`);
-};
-// "Arcane Energize R5", "Arcane Grace R3 x2", "7x Molt Augmented": copies = count × copies of the rank.
+// "Arcane Energize R5", "Arcane Grace R3 x2", "7x Molt Augmented": count copies at that rank.
 function parseArcaneLine(line) {
   let text = line.trim();
   let count = 1;
@@ -2296,27 +2342,28 @@ function parseArcaneLine(line) {
   text = text.replace(/^[\s•*·\-–—.)]+/, '').replace(/[()[\]]/g, ' ');
   const part = resolveBuildPart(text);
   if (part?.kind !== 'arcane') return null;
-  return { name: part.name, copies: Math.max(1, count) * arcaneCopies(Math.min(rank, MODS.arcanes[part.name].max)) };
+  return { name: part.name, rank: Math.min(rank, MODS.arcanes[part.name].max), count: Math.max(1, count) };
 }
 FORMS['arcs-add'] = (form, fd) => {
   const a = parseArcaneLine(String(fd.get('name') ?? ''));
   if (!a) return toast(`No arcane called “${fd.get('name')}”`);
-  setArcane(a.name, (state.arcanes[a.name] ?? 0) + a.copies);
-  buildSave(`${a.name}: ${state.arcanes[a.name]} copies`);
+  addCopies('arc', a.name, Array(a.count).fill(a.rank));
+  buildSave(`${a.name}: R${state.arcanes[a.name]}${spareText('arc', a.name)}`);
 };
-// A pasted arcane list: each line becomes copies (R5 is 21), and each listed arcane is set to its total.
+// A pasted arcane list, like the mods: each listed arcane is set, the highest rank is your copy and
+// the other copies are spares at their ranks.
 function applyArcaneList(text) {
   const seen = new Map();
   const unmatched = [];
   for (const line of text.split('\n').filter((l) => l.trim())) {
     const a = parseArcaneLine(line);
     if (!a) unmatched.push(line.trim());
-    else seen.set(a.name, (seen.get(a.name) ?? 0) + a.copies);
+    else seen.set(a.name, [...(seen.get(a.name) ?? []), ...Array(a.count).fill(a.rank)]);
   }
   const matched = [];
-  for (const [name, n] of seen) {
-    setArcane(name, n);
-    matched.push(`${name} → ${n} cop${n === 1 ? 'y' : 'ies'}, makes R${arcaneRankOf(n)}`);
+  for (const [name, ranks] of seen) {
+    addCopies('arc', name, ranks, true);
+    matched.push(`${name} → R${state.arcanes[name]}${spareText('arc', name)}`);
   }
   return { matched, unmatched };
 }
@@ -2331,10 +2378,10 @@ function needsOf(list) {
   const n = buildNeeds(list);
   const findMods = [...n.mods].filter(([name]) => modRank(name) == null);
   const rankMods = [...n.mods].filter(([name, e]) => modRank(name) != null && modRank(name) < e.rank);
-  const arcaneShort = sum([...n.arcanes.values()].map((e) => e.short));
+  const arcaneShort = n.arcanes.size;
   const hunt = [
     ...findMods.map(([name, e]) => ({ name, i: MODS.mods[name].i, kind: 'Mod', need: '1', builds: e.builds, where: whereFrom(MODS.mods[name]) })),
-    ...[...n.arcanes].map(([name, e]) => ({ name, icon: arcFig(MODS.arcanes[name], 'arc-xs'), kind: 'Arcane', need: `${fmtNum(e.short)} copies`, builds: e.builds, where: whereFrom(MODS.arcanes[name]) })),
+    ...[...n.arcanes].map(([name, e]) => ({ name, icon: arcFig(MODS.arcanes[name], 'arc-xs'), kind: 'Arcane', need: arcRank(name) == null ? `R${e.rank}` : `R${arcRank(name)} → R${e.rank}`, builds: e.builds, where: whereFrom(MODS.arcanes[name]) })),
     ...[...n.shards].map(([name, count]) => ({ name: `${name} Archon Shard`, icon: `<span class="hunt-shard">${shardImg(name.replace(/^Tauforged /, ''), /^Tauforged /.test(name))}</span>`, kind: 'Shard', need: fmtNum(count), builds: [], where: '' })),
     ...(n.forma ? [{ name: 'Forma', kind: 'Item', need: fmtNum(n.forma), builds: [], where: '' }] : []),
     ...Object.entries(n.potatoes).map(([name, count]) => ({ name, kind: 'Item', need: fmtNum(count), builds: [], where: '' })),
@@ -2347,7 +2394,7 @@ function needChips(x) {
     x.n.endo && `${fmtNum(x.n.endo)} Endo`,
     x.findMods.length && `${x.findMods.length} mod${x.findMods.length > 1 ? 's' : ''} to find`,
     x.rankMods.length && `${x.rankMods.length} to rank up`,
-    x.arcaneShort && `${fmtNum(x.arcaneShort)} arcane copies`,
+    x.arcaneShort && `${fmtNum(x.arcaneShort)} arcane${x.arcaneShort > 1 ? 's' : ''} to get or rank`,
     x.n.forma && `${x.n.forma} Forma`,
     ...Object.entries(x.n.potatoes).map(([k, v]) => `${v > 1 ? `${v} ` : ''}${k}`),
     x.n.shards.size && `${sum([...x.n.shards.values()])} shards`,
@@ -2427,7 +2474,7 @@ VIEWS.builds = () => {
     })
     .join('');
   return `
-    ${head('Builds', 'Plan a build here or on Overframe and link it, then track what is left: mods to find and rank, arcane copies, Archon shards and Forma. Click a build to open it. One ranked mod serves every build, so Endo counts each mod once, at the highest rank any build wants.')}
+    ${head('Builds', 'Plan a build here or on Overframe and link it, then track what is left: mods and arcanes to find and rank, Archon shards and Forma. Click a build to open it. One ranked mod serves every build, so Endo counts each mod once, at the highest rank any build wants.')}
     ${cardsSwitch()}
     <form class="toolbar" data-form="build-new">
       <input class="grow" name="item" list="dl-build-items" placeholder="New build for a frame or weapon, e.g. Loki Prime" autocomplete="off" data-focus="build-new" required>
@@ -2443,7 +2490,7 @@ VIEWS.builds = () => {
              ${stat('Endo to rank', fmtNum(all.n.endo), short(all.n.endo, state.wallet.endo ?? 0), wallet('endo', 'Endo'))}
              ${stat('Credits to rank', fmtNum(all.n.credits), short(all.n.credits, state.wallet.credits ?? 0), wallet('credits', 'Credits'))}
              ${stat('Mods to find', fmtNum(all.findMods.length), all.rankMods.length ? `${all.rankMods.length} more to rank up` : '')}
-             ${stat('Arcane copies to find', fmtNum(all.arcaneShort))}
+             ${stat('Arcanes to get or rank', fmtNum(all.arcaneShort))}
            </div>
            ${all.hunt.length ? `<div class="panel hunt"><h3 style="margin-top:0">Still to find</h3>${huntTable(all, true)}</div>` : ''}`
         : ''
@@ -2676,12 +2723,17 @@ ACTIONS['coll-all'] = (el) => {
   collOf(el).all = Boolean(el.dataset.all);
   render();
 };
-CHANGES['build-arc-have'] = (el) => {
-  // The copies are your collection's, shared by every build.
-  const n = clampInt(el.value, 0, 9999);
-  if (n) state.arcanes[el.dataset.name] = n;
-  else delete state.arcanes[el.dataset.name];
-  buildSave();
+// Your copy's rank, from the arcane slot panel (None takes it out of your arcanes).
+CHANGES['arc-rank-set'] = (el) => {
+  const name = el.dataset.name;
+  if (el.value === '') {
+    checkpoint();
+    delete state.arcanes[name];
+    delete state.arcSpares[name];
+    return buildSave(`${name}: not owned`, true);
+  }
+  state.arcanes[name] = clampInt(el.value, 0, MODS.arcanes[name]?.max ?? 5);
+  buildSave(`${name}: rank ${state.arcanes[name]}`);
 };
 CHANGES['build-arc-rank'] = (el) => {
   buildArcane(el).rank = clampInt(el.value, 0, MODS.arcanes[el.dataset.name]?.max ?? 5);
@@ -3309,14 +3361,14 @@ VIEWS.trade = () => {
   }
   if (ui.tradeSec === 'arcanes' && MODS) {
     const partsN = Object.keys(state.parts).filter((p) => spareOf(needs(), p) > 0).length;
-    return `${head('Market: sell, ducats, dissolve or farm', 'Spare arcanes are the copies beyond what your builds need for their ranks. Prices are the lowest sell order from a player in game on warframe.market.')}
+    return `${head('Market: sell, ducats, dissolve or farm', 'Spare arcanes at their ranks, plus arcanes no build uses. Prices are the lowest sell order from a player in game on warframe.market.')}
       ${pricePanel()}
       ${tradeSwitch('arcanes')}
       ${arcSellPanel()}`;
   }
   if (ui.tradeSec === 'mods' && MODS) {
     const partsN = Object.keys(state.parts).filter((p) => spareOf(needs(), p) > 0).length;
-    return `${head('Market: sell, ducats, dissolve or farm', 'Spare mods are the copies beyond the one you use, plus mods no build uses. Prices are the lowest sell order from a player in game on warframe.market.')}
+    return `${head('Market: sell, ducats, dissolve or farm', 'Spare mods at their ranks, plus mods no build uses. Prices are the lowest sell order from a player in game on warframe.market.')}
       ${pricePanel()}
       ${tradeSwitch('mods')}
       ${modSellPanel()}`;
@@ -3499,7 +3551,7 @@ function farmSpots() {
   const shortRes = new Set(FARM.resources.filter((r) => shortOf(resNeed, r) > 0));
   const bn = MODS ? buildNeeds() : { mods: new Map() };
   const needMods = new Set([...bn.mods.keys()].filter((n) => modRank(n) == null));
-  const needArcs = new Set([...arcaneNeeds()].filter(([n, e]) => (state.arcanes[n] ?? 0) < e.copies).map(([n]) => n));
+  const needArcs = new Set([...arcaneNeeds()].filter(([n, e]) => (arcRank(n) ?? -1) < e.rank).map(([n]) => n));
   const now = Date.now();
   const entries = [
     ...FARM.missions.map((m) => ({ m, fissure: null })),
@@ -3721,25 +3773,41 @@ CHANGES['farmdrop'] = (el) => {
 };
 
 // ---- Arcanes to sell or dissolve -----------------------------------------------------
-// Spare copies are what you own beyond the copies your builds need. They sell one by one at the
-// unranked price. When you have enough spares for a max rank one and it sells for more than its copies
-// one by one, the row says so. Below the dissolve threshold (the mods' one), dissolve them for Vosfor.
+// Like the mods: spare copies at their own ranks, and your copy when no build uses it. A max rank one
+// sells at the maxed price, an unranked one at the unranked price, one in between at its copies times
+// the unranked price (the market lists only those two). When your unranked spares make a max rank
+// one that sells for more than they do one by one, the row says to fuse them first.
 function arcSellRows() {
   const need = arcaneNeeds();
   const rows = [];
-  for (const [name, owned] of Object.entries(state.arcanes)) {
-    const n = owned - (need.get(name)?.copies ?? 0);
+  const priceAt = (p, r, max) => {
+    const r0 = p?.r0?.sell ?? p?.r0?.sellMed ?? null;
+    const top = p?.top?.sell ?? p?.top?.sellMed ?? null;
+    if (r >= max && top != null) return { each: top, buy: p?.top?.buy ?? null, est: false };
+    return { each: r0 == null ? null : r0 * arcaneCopies(r), buy: p?.r0?.buy == null ? null : p.r0.buy * arcaneCopies(r), est: r > 0 };
+  };
+  for (const name of new Set([...Object.keys(state.arcanes), ...Object.keys(state.arcSpares)])) {
+    const info = MODS.arcanes[name];
+    if (!info) continue;
     const p = ARCPRICES[name];
-    if (n <= 0 || !MODS.arcanes[name]) continue;
-    const max = MODS.arcanes[name].max;
+    const add = (rank, n, kind) => {
+      const pr = priceAt(p, rank, info.max);
+      const unit = pr.each ?? pr.buy ?? 0;
+      rows.push({ name, rank, n, kind, ...pr, slug: p?.slug, total: n * unit, verdict: unit < dissolveBelow() ? 'dissolve' : 'sell' });
+    };
+    for (const [r, n] of Object.entries(sparesOf('arc', name))) add(Number(r), n, 'spare');
+    if (state.arcanes[name] != null && !need.has(name)) add(state.arcanes[name], 1, 'copy');
+    const r0 = sparesOf('arc', name)[0] ?? 0;
+    const per = arcaneCopies(info.max);
+    const top = p?.top?.sell ?? p?.top?.sellMed ?? null;
     const each = p?.r0?.sell ?? p?.r0?.sellMed ?? null;
-    const buy = p?.r0?.buy ?? null;
-    const maxed = p?.top?.sell ?? p?.top?.sellMed ?? null;
-    const per = arcaneCopies(max);
-    const fuse = Math.floor(n / per);
-    const fuseBetter = fuse > 0 && maxed != null && each != null && maxed > per * each;
-    const unit = each ?? buy ?? 0;
-    rows.push({ name, n, each, buy, maxed, per, fuse, fuseBetter, slug: p?.slug, total: fuseBetter ? fuse * maxed + (n - fuse * per) * unit : n * unit, verdict: unit < dissolveBelow() && !fuseBetter ? 'dissolve' : 'sell' });
+    const row = rows.find((x) => x.name === name && x.kind === 'spare' && x.rank === 0);
+    if (row && r0 >= per && top != null && each != null && top > per * each) {
+      row.fuse = Math.floor(r0 / per);
+      row.fusePrice = top;
+      row.per = per;
+      row.verdict = 'sell';
+    }
   }
   return rows.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 }
@@ -3751,7 +3819,7 @@ function arcSellPanel() {
   const opt = (v, l, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${l}</option>`;
   return `<div class="panel">
     <h3>Arcanes to sell or dissolve</h3>
-    <p class="small muted">Spare copies are what you own beyond what your builds need for their ranks. They sell one by one, unranked. When a max rank one sells for more than its copies, fuse them first. Set your copies in the <a href="#arcanes">Arcanes</a> tab.</p>
+    <p class="small muted">Your spare copies at their ranks, and your copy of an arcane no build uses. A rank between unranked and max is priced as its copies unranked (≈). When a max rank one sells for more than its copies, fuse them first. Set spares in the <a href="#arcanes">Arcanes</a> tab.</p>
     <label class="row" style="margin:8px 0">Dissolve for Vosfor when a copy sells for less than
       <input type="number" min="1" step="1" value="${dissolveBelow()}" data-change="dissolve-below" data-focus="dissolve-below-arc" style="width:70px"> plat</label>
     <div class="toolbar">
@@ -3761,20 +3829,20 @@ function arcSellPanel() {
     ${
       rows.length
         ? `<div class="table-wrap"><table>
-            <thead><tr><th>Arcane</th><th class="num">Spare</th><th class="num">Each</th><th class="num">Maxed</th><th class="num">Total</th><th>Verdict</th><th></th></tr></thead>
+            <thead><tr><th>Arcane</th><th>What</th><th class="num">Copies</th><th class="num">Each</th><th class="num">Total</th><th>Verdict</th><th></th></tr></thead>
             <tbody>${pg.items
               .map((r) => `<tr>
                 <td><div class="row" style="flex-wrap:nowrap">${arcFig(MODS.arcanes[r.name], 'arc-xs')}${r.slug ? `<a href="https://warframe.market/items/${esc(r.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name)}</div>
-                  ${r.fuseBetter ? `<div class="small ok">Fuse ${r.fuse} max rank (${r.per} copies each) and sell for ${fmtP(r.maxed)} each</div>` : ''}</td>
+                  ${r.fuse ? `<div class="small ok">Fuse ${r.fuse} max rank (${r.per} copies each) and sell for ${fmtP(r.fusePrice)} each</div>` : ''}</td>
+                <td class="small">${r.kind === 'spare' ? `Spare R${r.rank}` : `Your R${r.rank} copy, in no build`}</td>
                 <td class="num">${fmtNum(r.n)}</td>
-                <td class="num">${fmtP(r.each ?? r.buy)}</td>
-                <td class="num">${fmtP(r.maxed)}</td>
+                <td class="num">${r.est && r.each != null ? '≈' : ''}${fmtP(r.each ?? r.buy)}</td>
                 <td class="num">${fmtP(r.total)}</td>
                 <td><span class="verdict ${r.verdict}">${r.verdict === 'sell' ? 'Sell' : 'Dissolve'}</span></td>
-                <td class="row-actions"><button class="small" data-action="arc-sold" data-name="${esc(r.name)}" title="Take one copy out of your arcanes">${r.verdict === 'sell' ? 'Sold 1' : 'Dissolved 1'}</button></td>
+                <td class="row-actions"><button class="small" data-action="arc-sold" data-name="${esc(r.name)}" data-kind="${r.kind}" data-rank="${r.rank}" title="Take one copy out of your arcanes">${r.verdict === 'sell' ? 'Sold 1' : 'Dissolved 1'}</button></td>
               </tr>`)
               .join('')}</tbody></table></div>${pg.more}`
-        : `<div class="empty">${Object.keys(state.arcanes).length ? 'No spare arcane copies: your builds use them all.' : 'No arcanes yet. Add yours in the <a href="#arcanes">Arcanes</a> tab.'}</div>`
+        : `<div class="empty">${Object.keys(state.arcanes).length ? 'No spare arcanes, and your builds use every arcane you have.' : 'No arcanes yet. Add yours in the <a href="#arcanes">Arcanes</a> tab.'}</div>`
     }
   </div>`;
 }
@@ -3784,15 +3852,16 @@ CHANGES['arcsell-filter'] = (el) => {
 };
 ACTIONS['arc-sold'] = (el) => {
   checkpoint();
-  setArcane(el.dataset.name, (state.arcanes[el.dataset.name] ?? 0) - 1);
+  const { name, kind, rank } = el.dataset;
+  if (kind === 'spare') setSpare('arc', name, Number(rank), (sparesOf('arc', name)[rank] ?? 0) - 1);
+  else delete state.arcanes[name];
   save(`${el.dataset.name}: one copy out`, true);
   render();
 };
 
 // ---- Mods to sell or dissolve ------------------------------------------------------
-// Spare copies (beyond the one you use) sell at the unranked price. Your one copy of a mod that no
-// build uses is listed too, priced at its rank: maxed at the max rank price, anything else at the
-// unranked one (the market has few orders in between). Sorted by price, highest first.
+// Spare copies at their ranks, and your copy of a mod no build uses, each priced at its rank: maxed
+// at the max rank price, anything else at the unranked one (the market has few orders in between). Sorted by price, highest first.
 // Verdict, like ducats for parts: a mod that sells for less than settings.dissolveBelow plat (or has
 // no live orders) is not worth a trade, so dissolve it for Endo, otherwise sell it.
 const DISSOLVE_BELOW = 5;
@@ -3808,8 +3877,8 @@ function modSellRows() {
   for (const name of new Set([...Object.keys(state.mods), ...Object.keys(state.modSpares)])) {
     const p = MODPRICES[name];
     if (!p) continue;
-    const spare = state.modSpares[name] ?? 0;
-    if (spare > 0) rows.push({ name, kind: 'spare', n: spare, rank: 0, ...modPrice(p, 0), what: `${spare} spare${spare > 1 ? 's' : ''}, unranked` });
+    for (const [r, n] of Object.entries(sparesOf('mod', name)))
+      rows.push({ name, kind: 'spare', n, rank: Number(r), ...modPrice(p, Number(r)), what: `${n} spare${n > 1 ? 's' : ''} at R${r}` });
     const rank = state.mods[name];
     if (rank != null && !used.has(name))
       rows.push({ name, kind: 'copy', n: 1, rank, ...modPrice(p, rank), what: `Your R${rank} copy, in no build` });
@@ -3828,7 +3897,7 @@ function modSellPanel() {
   const owned = Object.keys(state.mods).length + Object.keys(state.modSpares).length;
   return `<div class="panel" style="margin-top:14px">
     <h3>Mods to sell or dissolve</h3>
-    <p class="small muted">Spare copies sell unranked. Your only copy of a mod is listed when no build uses it, priced at its rank (maxed or unranked). Lowest sell order from a player in game, mod prices from ${MODPRICES_AT ? new Date(MODPRICES_AT).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'never'}. Set spares in the <a href="#mods">Mods</a> tab.</p>
+    <p class="small muted">Spare copies at their ranks, and your copy of a mod no build uses, each priced at its rank (maxed, or unranked for anything below max). Lowest sell order from a player in game, mod prices from ${MODPRICES_AT ? new Date(MODPRICES_AT).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'never'}. Set spares in the <a href="#mods">Mods</a> tab.</p>
     <label class="row" style="margin:8px 0">Dissolve for Endo when a mod sells for less than
       <input type="number" min="1" step="1" value="${dissolveBelow()}" data-change="dissolve-below" data-focus="dissolve-below" aria-label="Dissolve below this many plat"> plat</label>
     <p class="small muted" style="margin:0 0 8px">Below that a trade is not worth your time, and mods with no live orders cannot be sold, so they go to Dissolve. Raise the number to dissolve more.</p>
@@ -3852,12 +3921,12 @@ function modSellPanel() {
                          const p = MODPRICES[r.name];
                          return `<tr>
                            <td><div class="row" style="flex-wrap:nowrap">${artImg(MODS.mods[r.name]?.i, 'thumb')}<a href="https://warframe.market/items/${esc(p.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>${p.stale ? ' <span class="badge" title="Last refresh failed, showing an older price">old</span>' : ''}</div></td>
-                           <td class="small">${esc(r.what)}${r.kind === 'copy' && r.rank > 0 && !r.maxed ? ' <span class="muted">(priced unranked)</span>' : r.maxed ? ' <span class="muted">(maxed price)</span>' : ''}</td>
+                           <td class="small">${esc(r.what)}${r.rank > 0 && !r.maxed ? ' <span class="muted">(priced unranked)</span>' : r.maxed ? ' <span class="muted">(maxed price)</span>' : ''}</td>
                            <td class="num">${fmtP(r.sell)}</td>
                            <td class="num">${fmtP(r.buy)}</td>
                            <td class="num">${fmtP(r.sell == null ? null : r.sell * r.n)}</td>
                            <td><span class="verdict ${r.verdict}">${r.verdict === 'sell' ? 'Sell' : 'Dissolve'}</span></td>
-                           <td class="row-actions"><button class="small" data-action="mod-sold" data-name="${esc(r.name)}" data-kind="${r.kind}" title="${r.kind === 'spare' ? 'Take one spare copy out' : 'Take this copy out of your mods'}">${r.verdict === 'sell' ? 'Sold' : 'Dissolved'}</button></td>
+                           <td class="row-actions"><button class="small" data-action="mod-sold" data-name="${esc(r.name)}" data-kind="${r.kind}" data-rank="${r.rank}" title="${r.kind === 'spare' ? 'Take one spare copy out' : 'Take this copy out of your mods'}">${r.verdict === 'sell' ? 'Sold' : 'Dissolved'}</button></td>
                          </tr>`;
                        })
                        .join('')}</tbody>
@@ -3874,11 +3943,8 @@ CHANGES['modsell-filter'] = (el) => {
 ACTIONS['mod-sold'] = (el) => {
   const name = el.dataset.name;
   checkpoint();
-  if (el.dataset.kind === 'spare') {
-    const n = (state.modSpares[name] ?? 0) - 1;
-    if (n > 0) state.modSpares[name] = n;
-    else delete state.modSpares[name];
-  } else delete state.mods[name];
+  if (el.dataset.kind === 'spare') setSpare('mod', name, Number(el.dataset.rank), (sparesOf('mod', name)[el.dataset.rank] ?? 0) - 1);
+  else delete state.mods[name];
   save(`${el.textContent.trim()} ${name}`, true);
   render();
 };
@@ -4327,15 +4393,15 @@ const BULK_KINDS = {
   },
   mods: {
     label: 'Mods',
-    does: 'Sets each mod you list: the highest rank becomes your copy, the other copies count as spares. Mods you do not list stay as they are.',
+    does: 'Sets each mod you list: the highest rank becomes your copy, the other copies are spares at their own ranks. Mods you do not list stay as they are.',
     example: 'Serration R10\nVitality x3\nPrimed Continuity R10\n3x Redirection\nStretch R5 x2',
     tab: 'mods',
     needs: () => MODS,
   },
   arcanes: {
     label: 'Arcanes',
-    does: 'Sets each arcane you list, counted in copies: R5 is 21, R3 is 10, and x2 doubles it. Arcanes you do not list stay as they are.',
-    example: 'Arcane Energize R5\nArcane Grace R3 x2\nMolt Augmented x7\nPrimary Merciless R5',
+    does: 'Sets each arcane you list, like mods: the highest rank becomes your copy, the other copies are spares at their own ranks (x2 is two copies). Arcanes you do not list stay as they are.',
+    example: 'Arcane Energize R5\nArcane Grace R3 x2\nMolt Augmented R0 x7\nPrimary Merciless R5',
     tab: 'arcanes',
     needs: () => MODS,
   },

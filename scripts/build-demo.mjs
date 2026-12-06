@@ -101,10 +101,16 @@ async function main() {
   for (const n of pick(Object.keys(mods.mods).filter((m) => mods.mods[m].r === 'C' || mods.mods[m].r === 'U'), 90))
     if (!(n in modRanks)) modRanks[n] = int(0, Math.min(3, mods.mods[n].max));
   const modSpares = {};
-  for (const n of pick(Object.keys(modRanks), 40)) modSpares[n] = int(1, 4);
+  // Spares per rank: mostly unranked, a few at max rank so the Market shows both prices.
+  for (const n of pick(Object.keys(modRanks), 40)) {
+    modSpares[n] = { 0: int(1, 4) };
+    if (int(0, 3) === 0) modSpares[n][mods.mods[n].max] = 1;
+  }
 
   // Arcanes, in copies (21 make a rank 5).
-  const arcanes = { 'Arcane Energize': 21, 'Arcane Grace': 10, 'Molt Augmented': 7, 'Arcane Guardian': 25, 'Primary Merciless': 21, 'Arcane Avenger': 3 };
+  // Your copy's rank (one serves every build), and spares at their ranks.
+  const arcanes = { 'Arcane Energize': 5, 'Arcane Grace': 3, 'Molt Augmented': 2, 'Arcane Guardian': 5, 'Primary Merciless': 5, 'Arcane Avenger': 1 };
+  const arcSpares = { 'Arcane Guardian': { 0: 4 }, 'Arcane Grace': { 0: 2, 1: 1 }, 'Arcane Energize': { 5: 1 } };
   for (const a of Object.keys(arcanes)) must(mods.arcanes[a], a);
 
   // Builds: a finished Loki, a Loki still to plan, and a weapon.
@@ -140,7 +146,7 @@ async function main() {
   for (const b of builds) for (const m of b.mods) must(mods.mods[m.name], m.name);
 
   const demo = {
-    v: 1, relics, parts, resources, wishlist, mastered, mods: modRanks, modSpares, arcanes, builds,
+    v: 1, arcV: 2, relics, parts, resources, wishlist, mastered, mods: modRanks, modSpares, arcanes, arcSpares, builds,
     wallet: { endo: 40000, credits: 1500000 }, settings: { ducatRatio: 10 }, savedAt: 0,
   };
   const out = { ...demo, demoPrices: prices };
