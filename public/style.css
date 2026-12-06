@@ -388,7 +388,7 @@ button.badge { cursor: pointer; border: none; font: inherit; }
 .cards-full .strip { grid-template-rows: auto; }
 .slot-editor { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
 .mod-coll { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--cw)), 1fr)); gap: 14px 12px; }
-.mod-coll .mod-card { max-width: var(--cw); }
+.mod-coll .mod-card { width: 100%; max-width: var(--cw); margin-inline: auto; }
 .coll-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mod-uses { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mod-ctl input[type='number'] { width: 58px; }
@@ -573,15 +573,24 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .shard-color .shard-sw { width: 18px; height: 18px; object-fit: contain; }
 
 /* Mods tab: card controls */
+.coll-item { position: relative; }
 .coll-item .mod-uses { font-size: 11px; color: var(--gold); margin: 4px 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
-.coll-item .mod-ctl { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; align-items: stretch; }
-.coll-item .mod-ctl.not-owned { flex-direction: row; justify-content: center; align-items: center; gap: 8px; }
-.ctl-row { display: flex; align-items: center; gap: 4px; justify-content: center; }
-.ctl-label { font-size: 11px; color: var(--muted); width: 48px; text-align: left; }
-.ctl-val { min-width: 40px; text-align: center; font-size: 14px; }
-.ctl-row button.small { min-width: 26px; padding: 2px 6px; }
-.ctl-remove { align-self: center; font-size: 11px; opacity: 0.7; }
-.ctl-remove:hover { opacity: 1; }
+.coll-item .mod-ctl { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; align-items: center; }
+.coll-item .mod-ctl.not-owned { flex-direction: row; justify-content: center; gap: 8px; }
+.stepper { display: grid; grid-template-columns: 28px 1fr 28px 38px; align-items: stretch; width: 100%; max-width: 190px; height: 30px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: rgba(255,255,255,0.03); }
+.stepper .st-btn, .stepper .st-max { border: 0; border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 15px; cursor: pointer; padding: 0; }
+.stepper .st-btn:hover:not(:disabled), .stepper .st-max:hover { background: rgba(255,255,255,0.08); }
+.stepper .st-btn:disabled { color: var(--muted); opacity: 0.35; cursor: default; }
+.stepper .st-val { display: flex; align-items: baseline; justify-content: center; gap: 5px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); line-height: 28px; }
+.stepper .st-val small { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.stepper .st-val b { font-size: 14px; }
+.stepper .st-max { font-size: 11px; font-weight: 700; color: var(--gold); border-left: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
+.stepper .st-max.done { color: #7fd49a; cursor: default; }
+.stepper .st-max.blank { cursor: default; }
+.coll-remove { position: absolute; top: 2px; left: max(2px, calc(50% - var(--cw) / 2 + 2px)); z-index: 4; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: #15181f; color: var(--muted); font-size: 11px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity 0.15s; }
+.coll-item:hover .coll-remove, .coll-remove:focus-visible { opacity: 1; }
+.coll-remove:hover { color: #ff8a8a; border-color: rgba(255,110,110,0.6); }
+@media (hover: none) { .coll-remove { opacity: 0.8; } }
 
 /* Demo vault banner */
 .demo-bar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; background: #3a2d0f; border-bottom: 1px solid var(--gold); color: #f3e3bd; font-size: 13px; }

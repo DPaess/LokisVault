@@ -2069,20 +2069,22 @@ function modCtl(n, info, have, uses) {
       ${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where to get it ↗</a>` : ''}
     </div>`;
   const spare = state.modSpares[n] ?? 0;
+  const step = (k, d, on, label) => `<button class="st-btn" data-action="mod-step" data-k="${k}" data-d="${d}" data-name="${nm}" ${on ? '' : 'disabled'} aria-label="${label}">${d > 0 ? '+' : '−'}</button>`;
   return `${usedBy}<div class="mod-ctl">
-    <div class="ctl-row"><span class="ctl-label">Rank</span>
-      <button class="small" data-action="mod-step" data-k="rank" data-d="-1" data-name="${nm}" ${have ? '' : 'disabled'} aria-label="Rank down">−</button>
-      <b class="ctl-val">${have}<span class="muted">/${info.max}</span></b>
-      <button class="small" data-action="mod-step" data-k="rank" data-d="1" data-name="${nm}" ${have < info.max ? '' : 'disabled'} aria-label="Rank up">+</button>
-      ${have < info.max ? `<button class="small ghost" data-action="mod-max" data-name="${nm}">Max</button>` : '<span class="small ok">Max</span>'}
+    <div class="stepper" title="Rank of your copy">
+      ${step('rank', -1, have > 0, 'Rank down')}
+      <span class="st-val"><small>Rank</small><b>${have}<span class="muted">/${info.max}</span></b></span>
+      ${step('rank', 1, have < info.max, 'Rank up')}
+      ${have < info.max ? `<button class="st-max" data-action="mod-max" data-name="${nm}" title="Set to max rank">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
     </div>
-    <div class="ctl-row" title="Extra copies beyond the one you use, unranked. They show in the Market tab."><span class="ctl-label">Spares</span>
-      <button class="small" data-action="mod-step" data-k="spare" data-d="-1" data-name="${nm}" ${spare ? '' : 'disabled'} aria-label="One spare less">−</button>
-      <b class="ctl-val">${spare}</b>
-      <button class="small" data-action="mod-step" data-k="spare" data-d="1" data-name="${nm}" aria-label="One spare more">+</button>
+    <div class="stepper" title="Extra copies beyond the one you use, unranked. They show in the Market tab.">
+      ${step('spare', -1, spare > 0, 'One spare less')}
+      <span class="st-val"><small>Spares</small><b>${spare}</b></span>
+      ${step('spare', 1, true, 'One spare more')}
+      <span class="st-max blank"></span>
     </div>
-    <button class="small ghost danger ctl-remove" data-action="mod-forget" data-name="${nm}" title="Take it out of your collection (undo in the toast)">Remove</button>
-  </div>`;
+  </div>
+  <button class="coll-remove" data-action="mod-forget" data-name="${nm}" title="Remove from your mods (undo in the toast)" aria-label="Remove ${nm} from your mods">✕</button>`;
 }
 ACTIONS['mod-step'] = (el) => {
   const n = el.dataset.name;
