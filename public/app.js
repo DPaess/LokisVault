@@ -1142,8 +1142,10 @@ function statsPanel(b) {
   const conditional = b.mods.filter((m) => (MODS.mods[m.name].e ?? []).some((e) => e[2]));
   // One line per stat like the game's list: the build's value, coloured when the mods change it,
   // with the base value in the tooltip.
-  const row = (label, from, to, fmt, title = '') =>
-    `<div class="st-row" title="${esc(`Base ${fmt(from)}${title ? `. ${title}` : ''}`)}"><span>${label}</span><b class="${to > from + 1e-9 ? 'ok' : to < from - 1e-9 ? 'miss' : ''}">${fmt(to)}</b></div>`;
+  // A row with a stat key filters the mod strip to the mods that change it, on click (again to clear).
+  const on = ui.coll?.[b.id]?.stat;
+  const row = (label, from, to, fmt, title = '', key = '') =>
+    `<div class="st-row${key ? ' st-pick' : ''}${key && key === on ? ' on' : ''}"${key ? ` role="button" tabindex="0" data-action="coll-stat" data-stat="${key}" data-label="${esc(label)}"` : ''} title="${esc(`Base ${fmt(from)}${title ? `. ${title}` : ''}${key ? '. Click to show the mods that change it' : ''}`)}"><span>${label}</span><b class="${to > from + 1e-9 ? 'ok' : to < from - 1e-9 ? 'miss' : ''}">${fmt(to)}</b></div>`;
   const group = (label) => `<div class="st-group">${label}</div>`;
   const pctFmt = (v) => `${fmtNum(v, 1)}%`;
   let rows;
@@ -1151,13 +1153,13 @@ function statsPanel(b) {
     const ab = (k) => 100 + (pct[k] ?? 0);
     rows = [
       ...[['hp', 'Health'], ['sh', 'Shield'], ['ar', 'Armor'], ['en', 'Energy']].map(([k, l]) =>
-        row(l, it.s[k], it.s[k] * bonus(pct, k), (v) => fmtNum(v), 'From the game data, before Archon shards and arcanes')),
-      row('Sprint Speed', it.s.spd, it.s.spd * bonus(pct, 'spd'), (v) => fmtNum(v, 2)),
+        row(l, it.s[k], it.s[k] * bonus(pct, k), (v) => fmtNum(v), 'From the game data, before Archon shards and arcanes', k)),
+      row('Sprint Speed', it.s.spd, it.s.spd * bonus(pct, 'spd'), (v) => fmtNum(v, 2), '', 'spd'),
       group('Ability'),
-      row('Duration', 100, ab('dur'), pctFmt, 'The game stops it at 12.5%'),
-      row('Efficiency', 100, Math.min(175, ab('eff')), pctFmt, 'The game caps it at 175%'),
-      row('Range', 100, ab('rng'), pctFmt, 'The game stops it at 34%'),
-      row('Strength', 100, ab('str'), pctFmt),
+      row('Duration', 100, ab('dur'), pctFmt, 'The game stops it at 12.5%', 'dur'),
+      row('Efficiency', 100, Math.min(175, ab('eff')), pctFmt, 'The game caps it at 175%', 'eff'),
+      row('Range', 100, ab('rng'), pctFmt, 'The game stops it at 34%', 'rng'),
+      row('Strength', 100, ab('str'), pctFmt, '', 'str'),
     ];
   } else {
     const before = weaponStats(it.s);
@@ -1166,15 +1168,15 @@ function statsPanel(b) {
     const n = (d) => (v) => (v == null ? '–' : fmtNum(v, d));
     rows = [
       group('Damage'),
-      ...types.map((t) => row(capWord(t), before.dmg[t] ?? 0, after.dmg[t] ?? 0, n(1))),
-      row('Total per hit', before.hit, after.hit, n(1)),
+      ...types.map((t) => row(capWord(t), before.dmg[t] ?? 0, after.dmg[t] ?? 0, n(1), '', t)),
+      row('Total per hit', before.hit, after.hit, n(1), '', 'dmg'),
       group('Weapon'),
-      row('Critical chance', before.cc * 100, after.cc * 100, pctFmt),
-      row('Critical multiplier', before.cm, after.cm, (v) => `${fmtNum(v, 2)}×`),
-      row('Status chance', before.sc * 100, after.sc * 100, pctFmt),
-      row('Multishot', before.ms, after.ms, n(2)),
-      row(it.c === 'Melee' ? 'Attack speed' : 'Fire rate', before.fr, after.fr, n(2)),
-      ...(before.mag ? [row('Magazine', before.mag, after.mag, n(0)), row('Reload (s)', before.rl, after.rl, n(2))] : []),
+      row('Critical chance', before.cc * 100, after.cc * 100, pctFmt, '', 'cc'),
+      row('Critical multiplier', before.cm, after.cm, (v) => `${fmtNum(v, 2)}×`, '', 'cm'),
+      row('Status chance', before.sc * 100, after.sc * 100, pctFmt, '', 'sc'),
+      row('Multishot', before.ms, after.ms, n(2), '', 'ms'),
+      row(it.c === 'Melee' ? 'Attack speed' : 'Fire rate', before.fr, after.fr, n(2), '', 'fr'),
+      ...(before.mag ? [row('Magazine', before.mag, after.mag, n(0), '', 'mag'), row('Reload (s)', before.rl, after.rl, n(2), '', 'rl')] : []),
       group('Average'),
       row('Average per shot', before.shot, after.shot, n(0), 'Damage per hit with crits on average, times multishot'),
       row('Burst per second', before.burst, after.burst, n(0), 'Average per shot times fire rate, without reloading'),
@@ -1469,13 +1471,13 @@ function slotHtml(b, key) {
     pol,
     cls: ` slot${sel}`,
     attrs: `draggable="true" role="button" tabindex="0" data-action="build-select" data-key="${key}" data-slot-drop="${key}"`,
-  });
+  }).replace('<div class="mc-frame', `<button type="button" class="mod-x" data-action="build-mod-remove" data-name="${esc(m.name)}" title="Take ${esc(m.name)} out" aria-label="Take ${esc(m.name)} out">✕</button><div class="mc-frame`);
 }
 
 // The panel under the grid for the slot you clicked: polarity, and the mod in it.
 function slotEditor(b) {
   const key = selected(b);
-  if (!key) return '<div class="small muted" style="margin-top:6px">Click a slot to edit it or set its polarity. Drag a mod onto another slot to move or swap it.</div>';
+  if (!key) return '<div class="small muted" style="margin-top:6px">Click a slot to edit it or set its polarity, double click a mod to take it out. Drag a mod onto another slot to move or swap it.</div>';
   const m = modAt(b, key);
   const pol = polAt(b, key);
   const polSelect = `<label class="row small">Slot polarity
@@ -1569,12 +1571,27 @@ function arcaneEditor(b, i) {
 // in the build yet, yours by default or every one to plan with. Drag one onto a slot, or click it
 // to fill the selected slot (else the first free one). A mod dragged back here leaves the build.
 const COLL_SORTS = { rank: 'Rank', name: 'Name', drain: 'Drain' };
+// Words a mod's text uses for each stat, for mods whose effect the data does not spell out as a number.
+const STAT_WORDS = {
+  hp: /\bhealth\b/i, sh: /\bshield/i, ar: /\barmor\b/i, en: /\benergy\b/i, spd: /sprint|movement speed/i,
+  dur: /duration/i, eff: /efficiency/i, rng: /\brange\b/i, str: /strength/i,
+  dmg: /^[+-]?\d+(\.\d+)?% (base )?damage\b/i, cc: /critical chance/i, cm: /critical (damage|multiplier)/i, sc: /status chance/i,
+  ms: /multishot/i, fr: /fire rate|attack speed/i, mag: /magazine/i, rl: /reload/i,
+};
+// Does a mod change this stat? Combined elements (Corrosive...) count the two elements that make them.
+function modHasStat(n, key) {
+  const info = MODS.mods[n];
+  const parts = Object.entries(COMBINED).find(([, v]) => v === key)?.[0].split('+') ?? [key];
+  if ((info.e ?? []).some((e) => parts.includes(e[0]))) return true;
+  const words = STAT_WORDS[key] ?? new RegExp(`\\b(${parts.join('|')})\\b`, 'i');
+  return (info.s ?? []).some((l) => words.test(l));
+}
 function modStrip(b) {
   const f = ((ui.coll ??= {})[b.id] ??= { q: '', sort: 'rank', all: false });
   const q = norm(f.q);
   const used = new Set(b.mods.map((m) => m.name));
   const names = Object.keys(f.all ? MODS.mods : state.mods)
-    .filter((n) => MODS.mods[n] && !used.has(n) && !modMisfit(b, n) && (!q || norm(n).includes(q)));
+    .filter((n) => MODS.mods[n] && !used.has(n) && !modMisfit(b, n) && (!q || norm(n).includes(q)) && (!f.stat || modHasStat(n, f.stat)));
   const drain = (n) => Math.abs(MODS.mods[n].dr) + MODS.mods[n].max;
   const by = {
     rank: (x, y) => (modRank(y) ?? -1) - (modRank(x) ?? -1) || x.localeCompare(y),
@@ -1585,22 +1602,24 @@ function modStrip(b) {
   const LIMIT = 80;
   const shown = names.slice(0, LIMIT);
   const id = esc(b.id);
-  return `<div class="mod-strip ${cardsCls()}" data-slot-drop="coll">
+  // The list always uses small compact cards, so more fit and a drag up to the slots is short.
+  return `<div class="mod-strip cards-compact strip-small" data-slot-drop="coll">
     <div class="toolbar strip-bar">
       <input type="search" class="grow" placeholder="Search" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search mods for this build">
       <div class="seg">${[[false, 'My mods'], [true, 'All mods']]
         .map(([v, l]) => `<button type="button" class="small${f.all === v ? ' primary' : ''}" data-action="coll-all" data-all="${v ? 1 : ''}">${l}</button>`)
         .join('')}</div>
+      ${f.stat ? `<button type="button" class="small primary" data-action="coll-stat" data-stat="${esc(f.stat)}" title="Show every mod again">${esc(f.statLabel ?? f.stat)} ✕</button>` : ''}
       <label class="field">Sort<select data-change="coll-sort">${Object.entries(COLL_SORTS).map(([v, l]) => `<option value="${v}"${f.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     </div>
     ${
       shown.length
         ? `<div class="strip">${shown
-            .map((n) => modCard(n, { have: modRank(n), target: null, attrs: `draggable="true" role="button" tabindex="0" data-action="coll-put" data-add="${esc(n)}"` }))
+            .map((n) => modCard(n, { have: modRank(n), target: null, full: false, cls: ui.collPick?.id === b.id && ui.collPick.name === n ? ' picked' : '', attrs: `draggable="true" role="button" tabindex="0" data-action="coll-put" data-add="${esc(n)}"` }))
             .join('')}</div>`
-        : `<div class="empty small">${q ? 'No mod matches.' : f.all ? 'Every mod that fits is already in the build.' : 'None of your mods fit here yet. Switch to All mods to plan with ones you do not have.'}</div>`
+        : `<div class="empty small">${q || f.stat ? 'No mod matches.' : f.all ? 'Every mod that fits is already in the build.' : 'None of your mods fit here yet. Switch to All mods to plan with ones you do not have.'}</div>`
     }
-    <div class="small muted">${names.length > LIMIT ? `${LIMIT} of ${names.length} shown, search to narrow. ` : ''}Drag a mod onto a slot, or click it to fill the selected slot. Drag a mod down here to take it out.</div>
+    <div class="small muted">${names.length > LIMIT ? `${LIMIT} of ${names.length} shown, search to narrow. ` : ''}Drag a mod onto a slot, or double click it to fill the selected slot (else the first free one). Double click a slotted mod, use its ✕ or drag it down here to take it out. Click a stat on the left to see only the mods that change it.</div>
   </div>`;
 }
 
@@ -2011,8 +2030,21 @@ CHANGES['build-mod-move'] = (el) => {
   ui.buildSel = { id: b.id, key: el.value };
   buildSave();
 };
-ACTIONS['build-select'] = (el) => {
-  const id = buildOf(el).id;
+// Two clicks on the same thing within 400 ms make a double click. Tracked by what was clicked rather
+// than the element, since the first click redraws the page (a native dblclick would then be lost).
+let lastClick = { what: '', at: 0 };
+function isDouble(what) {
+  const now = performance.now();
+  const dbl = lastClick.what === what && now - lastClick.at < 400;
+  lastClick = dbl ? { what: '', at: 0 } : { what, at: now };
+  return dbl;
+}
+ACTIONS['build-select'] = (el, e) => {
+  const b = buildOf(el);
+  const id = b.id;
+  // Double click on a slotted mod takes it out, as in the game.
+  const m = modAt(b, el.dataset.key);
+  if (m && e?.detail !== 0 && isDouble(`slot:${id}:${el.dataset.key}`)) return removeFromBuild(b, m.name);
   ui.buildSel = ui.buildSel?.id === id && ui.buildSel.key === el.dataset.key ? null : { id, key: el.dataset.key };
   render();
 };
@@ -2080,8 +2112,15 @@ function putFromStrip(b, name, key) {
   ui.buildSel = { id: b.id, key: keyOf(b.mods.find((m) => m.name === name)) };
   buildSave(old ? `${name} in, ${old.name} out` : `Added ${name}`, Boolean(old));
 }
-ACTIONS['coll-put'] = (el) => {
+ACTIONS['coll-put'] = (el, e) => {
   const b = buildOf(el);
+  // Like the game: one click picks a mod in the list, a double click (or Enter) equips it. A single
+  // click equipping made a double click equip the mod that slid under the pointer next.
+  if (e?.detail !== 0 && !isDouble(`coll:${b.id}:${el.dataset.add}`)) {
+    ui.collPick = { id: b.id, name: el.dataset.add };
+    return render();
+  }
+  ui.collPick = null;
   const key = selected(b);
   // Fill the selected slot when it is a mod slot and the mod fits, else the first free one.
   putFromStrip(b, el.dataset.add, key && key[0] !== 'a' && fitsSlot(b, el.dataset.add, key) ? key : null);
@@ -2093,6 +2132,13 @@ INPUTS['coll-q'] = (el) => {
 };
 CHANGES['coll-sort'] = (el) => {
   collOf(el).sort = el.value;
+  render();
+};
+ACTIONS['coll-stat'] = (el) => {
+  const f = ((ui.coll ??= {})[buildOf(el).id] ??= { q: '', sort: 'rank', all: false });
+  const same = f.stat === el.dataset.stat;
+  f.stat = same ? '' : el.dataset.stat;
+  f.statLabel = same ? '' : el.dataset.label;
   render();
 };
 ACTIONS['coll-all'] = (el) => {
@@ -3724,7 +3770,13 @@ function render() {
     a.classList.toggle('active', on);
     if (on) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
+  // Keep each sideways list (the mod strips) where it was scrolled, so adding a mod does not jump back.
+  const scrolls = [...view.querySelectorAll('.strip')].map((el) => [el.closest('[data-build]')?.dataset.build, el.scrollLeft]);
   view.innerHTML = VIEWS[tab]();
+  for (const [id, left] of scrolls) {
+    const el = view.querySelector(id ? `[data-build="${CSS.escape(id)}"] .strip` : '.strip');
+    if (el) el.scrollLeft = left;
+  }
 
   if (key) {
     const el = view.querySelector(`[data-focus="${CSS.escape(key)}"]`);

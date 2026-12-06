@@ -417,3 +417,20 @@ img.res-icon { object-fit: contain; background: rgba(255, 255, 255, 0.04); }
   .trade-table th:nth-child(4), .trade-table td:nth-child(4), .trade-table th:nth-child(6), .trade-table td:nth-child(6) { display: none; }
 }
 details.note > summary { cursor: pointer; }
+
+/* Stats you can click to filter the mod strip */
+.st-pick { cursor: pointer; border-radius: 3px; }
+.st-pick:hover { background: rgba(255, 255, 255, 0.06); }
+.st-pick.on { background: var(--gold-soft); box-shadow: inset 2px 0 0 var(--gold); }
+/* Quick remove on a slotted mod: shows on hover, always on touch screens */
+.mod-x { position: absolute; z-index: 5; top: -6px; left: -6px; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(12, 14, 19, 0.92); color: var(--text); font-size: 11px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.mod-card:hover > .mod-x, .mod-card:focus-within > .mod-x, .mod-x:focus-visible { opacity: 1; }
+.mod-x:hover { background: var(--bad); color: #fff; }
+@media (hover: none) { .mod-x { opacity: 1; } }
+
+/* The mod list under the slots: small compact cards */
+.strip-small { --cw: 168px; --ar: 225 / 110; }
+.strip-small .mod-name { font-size: 12.5px; }
+.strip-small .mod-drain { font-size: 11px; line-height: 15px; top: 5px; right: 7px; }
+.strip-small .mod-drain .pol-ico { font-size: 11px; }
+.mod-card.picked .mc-frame { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
