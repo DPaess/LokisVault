@@ -505,7 +505,7 @@ VIEWS.relics = () => {
       <button class="primary">Add</button>
     </form>
     <div class="toolbar">
-      <input class="grow" type="search" placeholder="Search relics or what they drop" value="${esc(f.q ?? '')}" data-input="relic-q" data-focus="relic-q">
+      ${searchSuggest(`<input class="grow" type="search" placeholder="Search relics or what they drop" value="${esc(f.q ?? '')}" data-input="relic-q" data-focus="relic-q" autocomplete="off">`, [...Object.keys(state.relics), ...Object.keys(state.relics).flatMap((r) => DATA.relics[r].rewards.map((w) => w.item))], f.q)}
       <label class="field">Show<select data-change="relic-filter">
         ${[['all', 'All relics'], ['wanted', 'Has parts I need'], ['vaulted', 'Vaulted only']].map(([v, l]) => `<option value="${v}"${f.filter === v ? ' selected' : ''}>${l}</option>`).join('')}
       </select></label>
@@ -661,7 +661,7 @@ VIEWS.parts = () => {
     ${
       total
         ? `<div class="toolbar">
-             <input class="grow" type="search" placeholder="Search your parts or sets" value="${esc(f.q ?? '')}" data-input="parts-q" data-focus="parts-q">
+             ${searchSuggest(`<input class="grow" type="search" placeholder="Search your parts or sets" value="${esc(f.q ?? '')}" data-input="parts-q" data-focus="parts-q" autocomplete="off">`, [...Object.keys(state.parts), ...Object.keys(state.parts).flatMap((p) => partSets(p))], f.q)}
              <label class="field">Category<select data-change="parts-type"><option value="">All</option>${types
                .map((t) => `<option value="${esc(t)}"${f.type === t ? ' selected' : ''}>${esc(t)} (${Object.keys(state.parts).filter((p) => partType(p) === t).length})</option>`)
                .join('')}</select></label>
@@ -983,7 +983,7 @@ VIEWS.wishlist = () => {
     ${
       state.wishlist.length
         ? `<div class="toolbar">
-             <input class="grow" type="search" placeholder="Search your wishlist" value="${esc(f.q)}" data-input="wish-q" data-focus="wish-q">
+             ${searchSuggest(`<input class="grow" type="search" placeholder="Search your wishlist" value="${esc(f.q)}" data-input="wish-q" data-focus="wish-q" autocomplete="off">`, state.wishlist, f.q)}
              <label class="field">Category<select data-change="wish-filter" data-key="category">${opt('', 'All', f.category)}${categories.map((c) => opt(c, c, f.category)).join('')}</select></label>
              <label class="field">Progress<select data-change="wish-filter" data-key="status">${opt('', 'Any', f.status)}${opt('ready', 'Ready', f.status)}${opt('missing', 'Missing', f.status)}</select></label>
              <label class="field">Source<select data-change="wish-filter" data-key="source">${opt('', 'Any', f.source)}${opt('mine', 'In my relics', f.source)}${opt('open', 'Farmable', f.source)}${opt('vaulted', 'Vaulted', f.source)}</select></label>
@@ -1890,6 +1890,31 @@ function modHasStat(n, key) {
   const words = STAT_WORDS[key] ?? new RegExp(`\\b(${parts.join('|')})\\b`, 'i');
   return (info.s ?? []).some((l) => words.test(l));
 }
+// Suggestions under every search field while it has focus (Danilo, 2026-12-06): up to 8 names from
+// what that field searches that match what you typed, those starting with it first. Drawn by the site, since
+// the list redraws as you type and the browser's own popup would close each time.
+function searchSuggest(input, names, q) {
+  const t = norm(q ?? '');
+  const hits = t.length < 2 ? [] : [...new Set(names)].filter((n) => n && norm(n).includes(t) && norm(n) !== t).sort((a, b) => norm(b).startsWith(t) - norm(a).startsWith(t) || a.localeCompare(b)).slice(0, 8);
+  return `<div class="sugg-wrap grow">${input}${hits.length ? `<div class="sugg" role="listbox">${hits.map((n) => `<button type="button" class="sugg-item" data-action="sugg-pick" data-name="${esc(n)}" role="option">${esc(n)}</button>`).join('')}</div>` : ''}</div>`;
+}
+// Arrow keys move from the field into the suggestions and between them, Enter picks one.
+view.addEventListener('keydown', (e) => {
+  const wrap = e.target.closest?.('.sugg-wrap');
+  if (!wrap || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  const items = [...wrap.querySelectorAll('.sugg-item')];
+  if (!items.length) return;
+  e.preventDefault();
+  const at = items.indexOf(e.target);
+  if (at < 0) return e.key === 'ArrowDown' && items[0].focus();
+  const next = at + (e.key === 'ArrowDown' ? 1 : -1);
+  (next < 0 ? wrap.querySelector('input') : items[Math.min(next, items.length - 1)]).focus();
+});
+ACTIONS['sugg-pick'] = (el) => {
+  const input = el.closest('.sugg-wrap').querySelector('input');
+  input.value = el.dataset.name;
+  INPUTS[input.dataset.input]?.(input);
+};
 function modStrip(b) {
   const f = ((ui.coll ??= {})[b.id] ??= { q: '', sort: 'rank', all: false });
   // The selected slot narrows the list: the exilus shows only exilus mods, the aura or stance slot
@@ -1912,7 +1937,7 @@ function modStrip(b) {
   const id = esc(b.id);
   return `<div class="mod-strip ${cardsCls()}" data-slot-drop="coll">
     <div class="toolbar strip-bar">
-      <input type="search" class="grow" placeholder="Search" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search mods for this build">
+      ${searchSuggest(`<input type="search" class="grow" placeholder="Search" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search mods for this build" autocomplete="off">`, names, f.q)}
       ${sel && sel[0] !== 'n' ? `<button type="button" class="small primary" data-action="build-deselect" title="Show mods for every slot">${esc(slotName(b, sel))} only ✕</button>` : ''}
       <div class="seg">${[[false, 'My mods'], [true, 'All mods']]
         .map(([v, l]) => `<button type="button" class="small${f.all === v ? ' primary' : ''}" data-action="coll-all" data-all="${v ? 1 : ''}">${l}</button>`)
@@ -1944,7 +1969,7 @@ function arcaneStrip(b, f) {
   const id = esc(b.id);
   return `<div class="mod-strip" data-slot-drop="coll">
     <div class="toolbar strip-bar">
-      <input type="search" class="grow" placeholder="Search arcanes" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search arcanes for this build">
+      ${searchSuggest(`<input type="search" class="grow" placeholder="Search arcanes" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search arcanes for this build" autocomplete="off">`, names, f.q)}
       <button type="button" class="small primary" data-action="build-deselect" title="Back to mods">Arcanes only ✕</button>
     </div>
     ${
@@ -2084,7 +2109,7 @@ function modsCollection() {
     </form>
     <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="mods">Paste it in Data</a>.</p>
     <div class="toolbar">
-      <input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="mods-q" data-focus="mods-q">
+      ${searchSuggest(`<input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="mods-q" data-focus="mods-q" autocomplete="off">`, names, f.q)}
       <label class="field">Type<select data-change="mods-filter" data-key="type">${opt('', 'All', f.type)}${MOD_GROUPS.map((t) => opt(t, t, f.type)).join('')}</select></label>
       <label class="row small"><input type="checkbox" data-change="mods-filter" data-key="need" ${f.need ? 'checked' : ''}> Used by my builds</label>
       ${cardsSwitch()}
@@ -2302,7 +2327,7 @@ function arcanesView() {
     </form>
     <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="arcanes">Paste it in Data</a>.</p>
     <div class="toolbar">
-      <input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="arcs-q" data-focus="arcs-q">
+      ${searchSuggest(`<input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="arcs-q" data-focus="arcs-q" autocomplete="off">`, names, f.q)}
       <label class="field">Type<select data-change="arcs-filter" data-key="type">${opt('', 'All', f.type)}${types.map((t) => opt(t, t, f.type)).join('')}</select></label>
       <label class="row small"><input type="checkbox" data-change="arcs-filter" data-key="need" ${f.need ? 'checked' : ''}> Used by my builds</label>
       <span class="muted small">${owned} owned · ${names.length} shown</span>
@@ -3213,7 +3238,7 @@ VIEWS.missions = () => {
     ${head('Missions', 'Where to go for what your wishlist is still missing.')}
     <details class="note small"><summary><b>How missions are scored</b></summary><p style="margin:6px 0 0">Planet drops have no published rates, so they count as how many resources you are short of drop there, raised by the drop bonus. Missions are counted on Steel Path (+100% resource drops), which every star chart node has, except normal fissures, which are played in normal mode. Dark Sector and Steel Path bonuses add together and raise resource drops during the mission, not its reward table. Rewards and relic chances are the average per mission reward, so a long endless reward and a quick capture count the same. Open Void Fissures are listed next to the normal missions: same drops and rewards, plus the relic you crack, counted as your best relic of that tier for a missing part.</p></details>
     <div class="toolbar">
-      <input class="grow" type="search" placeholder="Search node or planet" value="${esc(f.q)}" data-input="miss-q" data-focus="miss-q" aria-label="Search missions">
+      ${searchSuggest(`<input class="grow" type="search" placeholder="Search node or planet" value="${esc(f.q)}" data-input="miss-q" data-focus="miss-q" aria-label="Search missions" autocomplete="off">`, FARM.missions.flatMap((m) => [m.node, m.planet]), f.q)}
       <select data-change="miss-filter" data-key="kind" aria-label="Mission type"><option value="">Any mission type</option>${[...new Set(FARM.missions.map(missionKind))].sort().map((k) => opt(k, k, f.kind)).join('')}</select>
       <select data-change="miss-filter" data-key="sort" aria-label="Rank by">${opt('both', 'Rank by both', f.sort)}${opt('resources', 'Rank by resources', f.sort)}${opt('wishlist', 'Rank by wishlist relics', f.sort)}</select>
       <select data-change="miss-filter" data-key="res" aria-label="Resource"><option value="">Everything I am short of</option>${FARM.resources.map((r) => opt(r, r, f.res)).join('')}</select>
@@ -3298,7 +3323,7 @@ VIEWS.mastery = () => {
       ${bar(masteryXp(done), masteryXp(items))}
     </div>
     <div class="toolbar">
-      <input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="mastery-q" data-focus="mastery-q">
+      ${searchSuggest(`<input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="mastery-q" data-focus="mastery-q" autocomplete="off">`, masteryItems().map((m) => m.name), f.q)}
       <label class="field">Category<select data-change="mastery-filter" data-key="category">${opt('', 'All', f.category)}${categories.map((c) => opt(c, c, f.category)).join('')}</select></label>
       <label class="field">Prime<select data-change="mastery-filter" data-key="prime">${opt('', 'Both', f.prime)}${opt('prime', 'Prime only', f.prime)}${opt('normal', 'Non prime only', f.prime)}</select></label>
       <label class="field">Status<select data-change="mastery-filter" data-key="status">${opt('todo', 'Not mastered', f.status)}${opt('done', 'Mastered', f.status)}${opt('', 'Any', f.status)}</select></label>
@@ -3442,7 +3467,7 @@ VIEWS.trade = () => {
     ${
       spares.length
         ? `<div class="toolbar">
-             <input class="grow" type="search" placeholder="Search spare parts or sets" value="${esc(f.q)}" data-input="trade-q" data-focus="trade-q">
+             ${searchSuggest(`<input class="grow" type="search" placeholder="Search spare parts or sets" value="${esc(f.q)}" data-input="trade-q" data-focus="trade-q" autocomplete="off">`, [...spares.map((r) => r.p), ...spares.flatMap((r) => partSets(r.p))], f.q)}
              <select data-change="trade-filter" data-key="verdict" aria-label="Verdict">${opt('', 'Any verdict', f.verdict)}${opt('sell', 'Sell', f.verdict)}${opt('ducat', 'Ducats', f.verdict)}${opt('hold', 'Hold (no price)', f.verdict)}</select>
              <select data-change="trade-filter" data-key="type" aria-label="Type">${opt('', 'All types', f.type)}${types.map((t) => opt(t, t, f.type)).join('')}</select>
              <span class="muted small">${rows.length} of ${spares.length} shown</span>
@@ -3688,7 +3713,7 @@ function farmSpotsPanel() {
       <p><b>Minutes per reward</b> are estimates: Capture 2, Excavation 2.5, Interception, Disruption and Rescue 3, Defense, Exterminate, Spy and Sabotage 4, Survival and Mobile Defense 5 (one rotation), a bounty run 10, Railjack 12, others 5. Endless missions count rotations A, A, B, C, bounties the four stage rewards over the three rotations. A fissure crack only adds the plat opening your relic beats selling it sealed. Only what drops today counts, and drops from killing a given enemy are not here.</p>
     </details>
     <div class="toolbar">
-      <input type="search" placeholder="Search place or item" value="${esc(f.q)}" data-input="farmplat-q" data-focus="farmplat-q" aria-label="Search places">
+      ${searchSuggest(`<input type="search" placeholder="Search place or item" value="${esc(f.q)}" data-input="farmplat-q" data-focus="farmplat-q" aria-label="Search places" autocomplete="off">`, all.flatMap((r) => [r.m.node, r.m.planet, ...r.sells.map((x) => x.i)]), f.q)}
       <label class="field">Rank by<select data-change="farmplat" data-key="sort">${opt('score', 'Plat and usefulness', f.sort)}${opt('plat', 'Plat per hour only', f.sort)}</select></label>
       <label class="field">Mission<select data-change="farmplat" data-key="type">${opt('', 'All', f.type)}${kinds.map((t) => opt(t, t, f.type)).join('')}</select></label>
       <label class="field">Fissures<select data-change="farmplat" data-key="fiss">${opt('', 'With fissures', f.fiss)}${opt('only', 'Only fissures', f.fiss)}${opt('none', 'No fissures', f.fiss)}</select></label>
@@ -3759,7 +3784,7 @@ function farmDropsPanel() {
         : 'Unranked price (lowest sell order from a player in game) and the best place each one drops. Plat per 100 tries is price × chance, a try being one kill, one container or one reward, depending on the source. Rare items can take a while to sell.'
     }</p>
     <div class="toolbar">
-      <input type="search" placeholder="Search item or source" value="${esc(f.q)}" data-input="farmdrop-q" data-focus="farmdrop-q" aria-label="Search drops">
+      ${searchSuggest(`<input type="search" placeholder="Search item or source" value="${esc(f.q)}" data-input="farmdrop-q" data-focus="farmdrop-q" aria-label="Search drops" autocomplete="off">`, farmDropRows().filter((r) => r.how === f.how).map((r) => r.name), f.q)}
       <label class="field">Kind<select data-change="farmdrop" data-key="kind">${opt('', 'Mods and arcanes', f.kind)}${opt('Mod', 'Mods', f.kind)}${opt('Arcane', 'Arcanes', f.kind)}</select></label>
       <label class="field">Price at least<select data-change="farmdrop" data-key="min">${[0, 5, 10, 20, 50].map((v) => opt(v, v ? `${v}p` : 'Any', f.min)).join('')}</select></label>
       ${shop ? '' : `<label class="field">Sort<select data-change="farmdrop" data-key="sort">${opt('per100', 'Plat per 100 tries', f.sort)}${opt('price', 'Price', f.sort)}</select></label>`}
