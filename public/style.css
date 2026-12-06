@@ -626,3 +626,15 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .item-slot.on .is-img { filter: drop-shadow(0 0 6px rgba(240, 200, 110, 0.35)); }
 .item-slot.empty { border: 1px dashed var(--line); }
 .item-slot.big { width: 56px; height: 56px; }
+/* Toolbars, Danilo's pick A on 2026-12-06: one clean line, every control 36px high, the label
+   inside the dropdown ("Stat Any ▾"), and switches joined into one control. */
+.toolbar { gap: 8px; }
+.toolbar > input:not([type='checkbox']), .toolbar > button, .toolbar > .seg, .toolbar > .field, .toolbar > select, .toolbar > a.button { height: 36px; box-sizing: border-box; }
+.toolbar > button.small { font-size: 13px; padding: 0 12px; }
+.toolbar > .field { flex-direction: row; align-items: center; gap: 6px; padding: 0 2px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2, rgba(255,255,255,0.03)); white-space: nowrap; }
+.toolbar > .field:focus-within { border-color: var(--gold); }
+.toolbar > .field select { height: 34px; border: 0; background: transparent; padding: 0 6px; font-size: 13px; color: var(--text); outline: none; }
+.seg { gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; align-items: stretch; }
+.seg > button, .seg > a { border: 0; border-radius: 0; margin: 0; }
+.seg > button + button, .seg > a + a { border-left: 1px solid var(--line); }
+.toolbar > .seg > button { padding: 0 12px; font-size: 13px; }
