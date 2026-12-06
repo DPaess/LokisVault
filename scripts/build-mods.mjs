@@ -8,7 +8,8 @@
 //                      d: best drop sources }
 //   arcanes: name -> { t: type, r: rarity (C U R L, C when unknown), max: max rank, w, d }
 //   every mod, arcane and item also has i: its image path under PublicExport (or null)
-//   img:     { sets: prime set -> image path, resources: resource -> image path } for the Wishlist
+//   img:     { sets: prime set -> image path, resources: resource -> image path, shards: "Crimson" or
+//            "Tauforged Crimson" -> image path } for the Wishlist, Resources and Builds
 //            and Resources tabs (needs items.json and farm.json, which are read if present)
 //   items:   frames and weapons a build can be for -> { c: category, p: innate slot polarities,
 //            a: aura or stance polarity, x: exilus polarity, cap: max rank, s: base stats }
@@ -219,8 +220,17 @@ async function main() {
   }
 
   // Pictures for the Wishlist (each prime set's frame or weapon) and the Resources tab.
-  const extra = { sets: {}, resources: {} };
+  const extra = { sets: {}, resources: {}, shards: {} };
   if (images) {
+    // Archon shards for Builds: DE names them after the Archon (Amar is Crimson) and Mythic is Tauforged.
+    const SHARD_CODES = { Crimson: 'Amar', Azure: 'Boreal', Amber: 'Nira', Emerald: 'Green', Topaz: 'Orange', Violet: 'Violet' };
+    for (const [color, code] of Object.entries(SHARD_CODES)) {
+      const base = `/Lotus/Types/Gameplay/NarmerSorties/ArchonCrystal${code}`;
+      const i = images.manifest.get(base);
+      const t = images.manifest.get(`${base}Mythic`);
+      if (i) extra.shards[color] = i;
+      if (t) extra.shards[`Tauforged ${color}`] = t;
+    }
     for (const [name, set] of Object.entries((await readJson('items.json'))?.sets ?? {})) {
       const i = images.manifest.get(set.id);
       if (i) extra.sets[name] = i;
@@ -241,7 +251,7 @@ async function main() {
   console.log(
     `mods.json: ${Object.keys(mods).length} mods (${withImage(mods)} with images), ${Object.keys(arcanes).length} arcanes ` +
       `(${withImage(arcanes)}), ${Object.keys(items).length} frames and weapons (${withImage(items)}), ` +
-      `images for ${Object.keys(extra.sets).length} prime sets and ${Object.keys(extra.resources).length} resources`,
+      `images for ${Object.keys(extra.sets).length} prime sets, ${Object.keys(extra.resources).length} resources and ${Object.keys(extra.shards).length} shards`,
   );
 }
 

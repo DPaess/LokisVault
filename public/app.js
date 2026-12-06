@@ -2538,7 +2538,9 @@ function shardRow(b, max) {
     const s = b.shards[i];
     const cls = s ? `sw-${s.color.toLowerCase()}${s.tau ? ' tau' : ''}${s.done ? ' done' : ' planned'}` : 'empty';
     const tip = s ? `${s.tau ? 'Tauforged ' : ''}${s.color}, ${s.done ? 'installed' : 'planned'}` : 'Empty slot: click to plan a shard';
-    return `<button class="shard-slot ${cls}${sel === i ? ' sel' : ''}" data-action="shard-pick" data-i="${i}" title="${esc(tip)}" aria-label="${esc(tip)}"><i></i></button>`;
+    // DE's own shard icon from the Public Export when there is one, the drawn diamond otherwise.
+    const icon = s ? MODS.img?.shards?.[`${s.tau ? 'Tauforged ' : ''}${s.color}`] : null;
+    return `<button class="shard-slot ${cls}${icon ? ' has-img' : ''}${sel === i ? ' sel' : ''}" data-action="shard-pick" data-i="${i}" title="${esc(tip)}" aria-label="${esc(tip)}">${icon ? artImg(icon, 'shard-img') : ''}<i></i></button>`;
   };
   // Filled slots first, then one empty slot to add to (the rest are shown but wait their turn).
   const n = Math.min(max, b.shards.length + 1);
@@ -2548,7 +2550,10 @@ function shardRow(b, max) {
   if (sel != null && sel < n) {
     const s = b.shards[sel];
     editor = `<div class="shard-editor">
-      <div class="row">${SHARDS.map((c) => `<button class="shard-color${s?.color === c ? ' on' : ''}" data-action="shard-set" data-k="color" data-v="${c}"><i class="sw-${c.toLowerCase()}"></i>${c}</button>`).join('')}</div>
+      <div class="row">${SHARDS.map((c) => {
+        const icon = MODS.img?.shards?.[`${s?.tau ? 'Tauforged ' : ''}${c}`];
+        return `<button class="shard-color${s?.color === c ? ' on' : ''}" data-action="shard-set" data-k="color" data-v="${c}">${icon ? artImg(icon, 'shard-sw') : `<i class="sw-${c.toLowerCase()}"></i>`}${c}</button>`;
+      }).join('')}</div>
       ${
         s
           ? `<div class="row" style="margin-top:8px">
