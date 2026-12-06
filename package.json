@@ -6,6 +6,7 @@
     "build:data": "node scripts/build-data.mjs",
     "build:farm": "node scripts/build-farm.mjs",
     "build:mods": "node scripts/build-mods.mjs",
+    "build:demo": "node scripts/build-demo.mjs",
     "fetch:prices": "node scripts/fetch-prices.mjs",
     "fetch:modprices": "node scripts/fetch-mod-prices.mjs",
     "serve": "npx --yes http-server public -p 8080 -c-1"

@@ -571,3 +571,19 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .shard-slot.has-img.sel { outline: 2px solid #fff; outline-offset: 2px; border-radius: 6px; }
 .shard-slot.has-img.sel i { outline: none; }
 .shard-color .shard-sw { width: 18px; height: 18px; object-fit: contain; }
+
+/* Mods tab: card controls */
+.coll-item .mod-uses { font-size: 11px; color: var(--gold); margin: 4px 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.coll-item .mod-ctl { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; align-items: stretch; }
+.coll-item .mod-ctl.not-owned { flex-direction: row; justify-content: center; align-items: center; gap: 8px; }
+.ctl-row { display: flex; align-items: center; gap: 4px; justify-content: center; }
+.ctl-label { font-size: 11px; color: var(--muted); width: 48px; text-align: left; }
+.ctl-val { min-width: 40px; text-align: center; font-size: 14px; }
+.ctl-row button.small { min-width: 26px; padding: 2px 6px; }
+.ctl-remove { align-self: center; font-size: 11px; opacity: 0.7; }
+.ctl-remove:hover { opacity: 1; }
+
+/* Demo vault banner */
+.demo-bar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; background: #3a2d0f; border-bottom: 1px solid var(--gold); color: #f3e3bd; font-size: 13px; }
+.demo-bar b { color: var(--gold); }
+.demo-bar a { color: #f3e3bd; }

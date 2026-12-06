@@ -4,7 +4,10 @@
 
 import { readScreens, combinePasses, createFuzzy } from './ocr.js';
 
-const STORE_KEY = 'lokisvault:v1';
+// ?demo in the address opens a made-up vault (data/demo.json) under its own key, with sync off, so
+// the real vault is never touched. Added 2026-12-06 so Danilo can try features on sample data.
+const DEMO = new URLSearchParams(location.search).has('demo');
+const STORE_KEY = DEMO ? 'lokisvault:demo' : 'lokisvault:v1';
 const REFS = ['intact', 'exceptional', 'flawless', 'radiant'];
 const REF_LABEL = { intact: 'Intact', exceptional: 'Exceptional', flawless: 'Flawless', radiant: 'Radiant' };
 
@@ -303,6 +306,7 @@ VIEWS.home = () => {
     ${head(fresh ? 'Welcome to the vault' : 'Welcome back', fresh
       ? 'Loki\'s Vault plans your prime sets, relics, mastery, builds and trades from what you own. Nothing reads the game, you fill it in once (screenshots make it quick) and keep it up to date. Follow the steps below in order, each one ticks itself once it has data.'
       : `${done} of ${steps.length} setup steps done.${next ? ` Next: <a href="#${next.tab}">${esc(next.title.toLowerCase())}</a>.` : ' Your vault is fully set up.'}`)}
+    ${DEMO ? '' : `<p class="small muted" style="margin:-6px 0 12px">Want to look around first? <a href="?demo#home">Open the demo vault</a>, made-up data under its own name, your vault stays as it is.</p>`}
     <div class="panel">
       <h3 style="margin-top:0">Set up</h3>
       <div class="bar" style="margin-bottom:12px"><span style="width:${(done / steps.length) * 100}%"></span></div>
@@ -1953,17 +1957,7 @@ function modsCollection() {
               const have = modRank(n);
               const uses = need.get(n);
               return `<div class="coll-item">${modCard(n, { have, target: uses?.rank ?? null })}
-                  ${uses ? `<div class="small muted mod-uses" title="${esc(uses.builds.join(', '))}">★ ${esc(uses.builds.join(', '))}</div>` : ''}
-                  <div class="row mod-ctl">
-                    ${
-                      have == null
-                        ? `<button class="small" data-action="mod-got" data-name="${esc(n)}">I have it</button>${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where ↗</a>` : ''}`
-                        : `<input type="number" min="0" max="${info.max}" step="1" value="${have}" data-change="mod-have" data-name="${esc(n)}" data-focus="coll:${esc(n)}" aria-label="Rank of your ${esc(n)}">
-                           ${have < info.max ? `<button class="small" data-action="mod-max" data-name="${esc(n)}" title="Set to max rank">Max</button>` : ''}
-                           <label class="row small" title="Extra copies beyond the one you use, unranked. They show in the Market tab.">+<input type="number" min="0" step="1" value="${state.modSpares[n] ?? 0}" data-change="mod-spare" data-name="${esc(n)}" data-focus="spare:${esc(n)}" aria-label="Spare copies of ${esc(n)}">spare</label>
-                           <button class="small ghost danger" data-action="mod-forget" data-name="${esc(n)}" title="I do not have it">✕</button>`
-                    }
-                  </div>
+                  ${modCtl(n, info, have, uses)}
                 </div>`;
             })
             .join('')}</div>${pg.more}`
@@ -2031,6 +2025,45 @@ function applyModList(text) {
   }
   return { matched, unmatched };
 }
+// The controls under a card in the Mods tab: two labelled steppers, rank and spare copies, the
+// builds using it, and a labelled Remove. A mod you do not own gets I have it and where to find it.
+function modCtl(n, info, have, uses) {
+  const nm = esc(n);
+  const usedBy = uses ? `<div class="mod-uses" title="${esc(uses.builds.join(', '))}">Used by ${esc(uses.builds.join(', '))}${uses.rank > (have ?? -1) ? ` · wants R${uses.rank}` : ''}</div>` : '';
+  if (have == null)
+    return `${usedBy}<div class="mod-ctl not-owned">
+      <button class="small primary" data-action="mod-got" data-name="${nm}">I have it</button>
+      ${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where to get it ↗</a>` : ''}
+    </div>`;
+  const spare = state.modSpares[n] ?? 0;
+  return `${usedBy}<div class="mod-ctl">
+    <div class="ctl-row"><span class="ctl-label">Rank</span>
+      <button class="small" data-action="mod-step" data-k="rank" data-d="-1" data-name="${nm}" ${have ? '' : 'disabled'} aria-label="Rank down">−</button>
+      <b class="ctl-val">${have}<span class="muted">/${info.max}</span></b>
+      <button class="small" data-action="mod-step" data-k="rank" data-d="1" data-name="${nm}" ${have < info.max ? '' : 'disabled'} aria-label="Rank up">+</button>
+      ${have < info.max ? `<button class="small ghost" data-action="mod-max" data-name="${nm}">Max</button>` : '<span class="small ok">Max</span>'}
+    </div>
+    <div class="ctl-row" title="Extra copies beyond the one you use, unranked. They show in the Market tab."><span class="ctl-label">Spares</span>
+      <button class="small" data-action="mod-step" data-k="spare" data-d="-1" data-name="${nm}" ${spare ? '' : 'disabled'} aria-label="One spare less">−</button>
+      <b class="ctl-val">${spare}</b>
+      <button class="small" data-action="mod-step" data-k="spare" data-d="1" data-name="${nm}" aria-label="One spare more">+</button>
+    </div>
+    <button class="small ghost danger ctl-remove" data-action="mod-forget" data-name="${nm}" title="Take it out of your collection (undo in the toast)">Remove</button>
+  </div>`;
+}
+ACTIONS['mod-step'] = (el) => {
+  const n = el.dataset.name;
+  const d = Number(el.dataset.d);
+  if (el.dataset.k === 'rank') {
+    state.mods[n] = Math.max(0, Math.min(MODS.mods[n].max, (state.mods[n] ?? 0) + d));
+    buildSave(`${n}: rank ${state.mods[n]}`);
+  } else {
+    const v = Math.max(0, (state.modSpares[n] ?? 0) + d);
+    if (v) state.modSpares[n] = v;
+    else delete state.modSpares[n];
+    buildSave(`${n}: ${v} spare${v === 1 ? '' : 's'}`);
+  }
+};
 ACTIONS['mod-got'] = (el) => {
   state.mods[el.dataset.name] = 0;
   buildSave(`${el.dataset.name}: rank 0`);
@@ -4311,7 +4344,7 @@ const writeJson = (key, value) => {
   } catch {}
 };
 
-let sync = readJson(SYNC_KEY); // { token, gistId, at } or null
+let sync = DEMO ? null : readJson(SYNC_KEY); // { token, gistId, at } or null, never in the demo
 let syncBusy = null;
 let syncAgain = false; // a change landed while a sync was running
 let pushTimer;
@@ -4433,6 +4466,7 @@ function schedulePush() {
 }
 
 function syncPanel() {
+  if (DEMO) return '<div class="panel"><h3>Sync between devices</h3><p class="small muted">Off in the demo vault, so the demo never reaches your Gist.</p></div>';
   const when = (t) => (t ? new Date(t).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
   const prev = readJson(BEFORE_SYNC_KEY);
   const body = sync?.token
@@ -4776,10 +4810,38 @@ async function init() {
     return;
   }
   state = loadState();
+  if (DEMO && isEmptyVault(state)) await loadDemo();
+  if (DEMO) demoBanner();
   fillDatalists();
   fillSources();
   render();
   syncNow();
+}
+
+async function loadDemo() {
+  try {
+    const r = await fetch('data/demo.json', { cache: 'no-store' });
+    state = sanitize(await r.json());
+    save();
+  } catch {
+    toast('Could not load the demo data');
+  }
+}
+function demoBanner() {
+  const bar = document.createElement('div');
+  bar.className = 'demo-bar';
+  bar.innerHTML = `<b>Demo vault</b> <span>Made-up data to try things. Your own vault is untouched.</span>
+    <button class="small" data-demo="reset">Reset demo</button>
+    <a class="small" href="${location.pathname}#home">Leave demo</a>`;
+  bar.querySelector('[data-demo=reset]').addEventListener('click', async () => {
+    try {
+      localStorage.removeItem(STORE_KEY);
+    } catch {}
+    await loadDemo();
+    render();
+    toast('Demo reset');
+  });
+  document.body.prepend(bar);
 }
 
 init();
