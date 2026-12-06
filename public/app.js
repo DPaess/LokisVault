@@ -2137,7 +2137,7 @@ function modCtl(n, info, have, uses) {
     </div>
     <div class="stepper" title="Extra copies beyond the one you use, unranked. They show in the Market tab.">
       ${step('spare', -1, spare > 0, 'One spare less')}
-      <span class="st-val"><small>Spares</small><b>${spare}</b></span>
+      <span class="st-val"><small>Spares</small><input class="st-in" type="number" min="0" max="999" step="1" value="${spare}" data-change="mod-spare" data-name="${nm}" data-focus="spare:${nm}" aria-label="Spare copies of ${nm}"></span>
       ${step('spare', 1, true, 'One spare more')}
       <button class="st-x" data-action="mod-forget" data-name="${nm}" title="Remove from your mods" aria-label="Remove ${nm} from your mods">✕</button>
     </div>
@@ -2233,7 +2233,7 @@ function arcanesView() {
                   have
                     ? `<div class="mod-ctl"><div class="stepper" title="Copies you own: ${arcaneCopies(info.max)} make a max rank one">
                         <button class="st-btn" data-action="arc-step" data-name="${nm}" data-d="-1" aria-label="One copy less">−</button>
-                        <span class="st-val"><small>Copies</small><b>${fmtNum(have)}</b><span class="muted small">R${rank}</span></span>
+                        <span class="st-val"><small>Copies</small><input class="st-in" type="number" min="0" max="9999" step="1" value="${have}" data-change="arc-have" data-name="${nm}" data-focus="arc:${nm}" aria-label="Copies of ${nm}" title="Makes rank ${rank}"></span>
                         <button class="st-btn" data-action="arc-step" data-name="${nm}" data-d="1" aria-label="One copy more">+</button>
                         ${have < arcaneCopies(info.max) ? `<button class="st-max" data-action="arc-max" data-name="${nm}" title="Set to the ${arcaneCopies(info.max)} copies of a max rank one">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
                         <button class="st-x" data-action="arc-forget" data-name="${nm}" title="Remove from your arcanes" aria-label="Remove ${nm} from your arcanes">✕</button>
