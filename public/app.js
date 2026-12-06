@@ -1392,7 +1392,7 @@ function modCard(name, { have, target, cost = null, pol = null, attrs = '', cls 
       ${flag ? `<span class="mod-flag${have == null ? ' miss' : ''}">${flag}</span>` : ''}
       <div class="mc-body">
         <div class="mod-name">${esc(name)}</div>
-        ${full ? `<div class="mc-text">${modLines(info, rank).map((l) => `<div>${esc(l)}</div>`).join('')}</div>` : ''}
+        ${full ? `<div class="mc-text">${modLines(info, rank).map(esc).join('<br>')}</div>` : ''}
       </div>
       </div>
       ${full ? `<div class="mc-type">${esc(info.t)}${info.c && !['WARFRAME', 'AURA'].includes(info.c) && info.t === 'Warframe' ? ` · ${esc(info.c)}` : ''}</div>` : ''}
@@ -1602,8 +1602,7 @@ function modStrip(b) {
   const LIMIT = 80;
   const shown = names.slice(0, LIMIT);
   const id = esc(b.id);
-  // The list always uses small compact cards, so more fit and a drag up to the slots is short.
-  return `<div class="mod-strip cards-compact strip-small" data-slot-drop="coll">
+  return `<div class="mod-strip ${cardsCls()}" data-slot-drop="coll">
     <div class="toolbar strip-bar">
       <input type="search" class="grow" placeholder="Search" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search mods for this build">
       <div class="seg">${[[false, 'My mods'], [true, 'All mods']]
@@ -1615,7 +1614,7 @@ function modStrip(b) {
     ${
       shown.length
         ? `<div class="strip">${shown
-            .map((n) => modCard(n, { have: modRank(n), target: null, full: false, cls: ui.collPick?.id === b.id && ui.collPick.name === n ? ' picked' : '', attrs: `draggable="true" role="button" tabindex="0" data-action="coll-put" data-add="${esc(n)}"` }))
+            .map((n) => modCard(n, { have: modRank(n), target: null, cls: ui.collPick?.id === b.id && ui.collPick.name === n ? ' picked' : '', attrs: `draggable="true" role="button" tabindex="0" data-action="coll-put" data-add="${esc(n)}"` }))
             .join('')}</div>`
         : `<div class="empty small">${q || f.stat ? 'No mod matches.' : f.all ? 'Every mod that fits is already in the build.' : 'None of your mods fit here yet. Switch to All mods to plan with ones you do not have.'}</div>`
     }
