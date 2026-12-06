@@ -698,3 +698,9 @@ button.danger-solid:hover { background: #d4564f; border-color: #d4564f; }
 .sugg-item:hover, .sugg-item:focus { background: rgba(217, 181, 106, 0.15); color: var(--gold); outline: none; }
 .sugg { right: auto; width: max-content; min-width: 100%; max-width: min(440px, 92vw); }
 .sugg-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Slot polarities that differ between builds of the same item */
+.pol-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 12px; padding: 8px 12px; border: 1px solid rgba(232, 192, 105, 0.45); border-radius: 8px; background: rgba(232, 192, 105, 0.08); color: #f0d79a; font-size: 13px; }
+.pol-conflict > span { flex: 1 1 320px; }
+.pol-warn { margin-top: 6px; color: #f0d79a; line-height: 1.5; }
+.pol-warn .pol-ico, .pol-conflict .pol-ico { width: 14px; height: 14px; vertical-align: -2px; }
+.bi-tab .bi-warn { color: #e8c069; margin-right: 5px; }

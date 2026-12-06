@@ -1134,6 +1134,43 @@ const innatePols = (it) => ({
   top: POLARITIES.includes(it?.a) ? it.a : '',
   x: POLARITIES.includes(it?.x) ? it.x : '',
 });
+// Slot polarities belong to the item in the game, so every config of a frame shares them. Builds
+// here keep their own to plan a future Forma, and the site warns where builds of the same item
+// disagree (Danilo, 2026-12-06): polConflicts lists, per slot, the other builds with another symbol.
+const SLOT_KEYS = ['top', 'x', 'n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7'];
+const siblingsOf = (b) => state.builds.filter((o) => o.item === b.item && o.id !== b.id);
+function polConflicts(b) {
+  const out = [];
+  for (const key of SLOT_KEYS)
+    for (const o of siblingsOf(b)) if (polAt(o, key) !== polAt(b, key)) out.push({ key, other: o, pol: polAt(o, key) });
+  return out;
+}
+const polName = (p) => (p ? polLabel(p) : 'no polarity');
+// What other builds of the item have in this slot, under the polarity symbols of the slot panel.
+function polOthers(b, key) {
+  const diff = polConflicts(b).filter((c) => c.key === key);
+  if (!diff.length) return '';
+  return `<div class="pol-warn small">⚠ ${diff.map((c) => `${esc(c.other.name)} has ${polIcon(c.pol)} ${polName(c.pol)} here`).join(' · ')}. In the game every config shares the slot polarities, so a Forma here changes ${diff.length > 1 ? 'those builds' : 'that build'} too.</div>`;
+}
+// The line above the slots when this build's polarities differ from another build of the item.
+function polConflictBar(b) {
+  const all = polConflicts(b);
+  if (!all.length) return '';
+  const by = new Map();
+  for (const c of all) by.set(c.other, [...(by.get(c.other) ?? []), c.key]);
+  return `<div class="pol-conflict">
+    <span>⚠ Slot polarities differ from ${[...by].map(([o, keys]) => `<b>${esc(o.name)}</b> in ${keys.map((k) => esc(slotName(b, k))).join(', ')}`).join(' and ')}. In the game every config of ${esc(b.item)} shares them, so one Forma plan breaks the other.</span>
+    <button type="button" class="small" data-action="build-pol-copy" title="Give every ${esc(b.item)} build this build's slot polarities">Use these polarities in all ${esc(b.item)} builds</button>
+  </div>`;
+}
+ACTIONS['build-pol-copy'] = async (el) => {
+  const b = buildOf(el);
+  const others = siblingsOf(b);
+  if (!(await ask(`Give ${others.map((o) => o.name).join(', ')} the same slot polarities as ${b.name}? Mods there may lose their matching polarity.`, { ok: 'Copy polarities' }))) return;
+  checkpoint();
+  for (const o of others) o.pols = { n: [...b.pols.n], top: b.pols.top, x: b.pols.x };
+  buildSave(`Every ${b.item} build now has ${b.name}'s polarities`, true);
+};
 const slotName = (b, key) => (key === 'top' ? (buildCat(b) === 'Melee' ? 'Stance' : 'Aura') : key === 'x' ? 'Exilus' : `Slot ${Number(key.slice(1)) + 1}`);
 // Whether a mod can sit in a slot: auras and stances only on top, exilus only for utility mods.
 function fitsSlot(b, name, key) {
@@ -1773,7 +1810,7 @@ function slotEditor(b) {
           <input type="hidden" name="key" value="${key}">
           <input class="grow" name="name" data-list="dl-build-${cat}" placeholder="Mod name" autocomplete="off" data-focus="build-slot-add:${esc(b.id)}" required>
           <button class="primary small">Put here</button></form>`)}
-        ${field('Slot polarity', 'plan a Forma', polPicker(key, pol, ''))}
+        ${field('Slot polarity', 'plan a Forma', polPicker(key, pol, '') + polOthers(b, key))}
       </div>
     </div>`;
   }
@@ -1797,7 +1834,7 @@ function slotEditor(b) {
     <div class="me-grid">
       ${field('Your copy', 'shared by every build', rankPicker(have, info.max, 'mod-have', m.name, true))}
       ${field('Rank for this build', left ? `${fmtNum(left)} Endo to go` : have == null ? '' : '<b class="ok">Ranked</b>', rankPicker(m.rank, info.max, 'build-mod-rank', m.name))}
-      ${field('Slot polarity <span class="me-hint" title="Pick the symbol this slot has, or will have once you Forma it. A matching mod costs half its drain, a different symbol costs more, and the Forma count above follows your picks.">plan a Forma ⓘ</span>', how === 'match' ? `<b class="ok">Matches, ${top ? 'double capacity' : 'half drain'}</b>` : how === 'mismatch' ? `<b class="miss">Mismatch, ${top ? 'less capacity' : 'more drain'}</b>` : 'No polarity bonus', polPicker(key, pol, info.p))}
+      ${field('Slot polarity <span class="me-hint" title="Pick the symbol this slot has, or will have once you Forma it. A matching mod costs half its drain, a different symbol costs more, and the Forma count above follows your picks.">plan a Forma ⓘ</span>', how === 'match' ? `<b class="ok">Matches, ${top ? 'double capacity' : 'half drain'}</b>` : how === 'mismatch' ? `<b class="miss">Mismatch, ${top ? 'less capacity' : 'more drain'}</b>` : 'No polarity bonus', polPicker(key, pol, info.p) + polOthers(b, key))}
       ${targets.length > 1 ? field('Move to', 'or drag it', `<select data-change="build-mod-move" data-name="${esc(m.name)}">${targets.map((k) => `<option value="${k}"${k === key ? ' selected' : ''}>${esc(slotName(b, k))}</option>`).join('')}</select>`) : ''}
     </div>
   </div>`;
@@ -2011,7 +2048,7 @@ function modGrid(b) {
   const cap = buildCapacity(b);
   const left = cap.total - cap.used;
   const key = selected(b);
-  return `<div class="upgrade ${cardsCls()}">
+  return `${polConflictBar(b)}<div class="upgrade ${cardsCls()}">
     <div class="up-left">
       <div class="cap-head" title="Capacity left at the target ranks, of rank ${it.cap}${b.potato ? ` doubled by the ${esc(slots.potato)}` : ''}${cap.bonus ? `, ${cap.bonus > 0 ? '+' : ''}${cap.bonus} from the ${it.c === 'Melee' ? 'stance' : 'aura'}` : ''}">
         <span>Capacity</span><b class="${left < 0 ? 'miss' : ''}">${left}/${cap.total}</b>
@@ -2505,7 +2542,7 @@ VIEWS.builds = () => {
           </div>
         </div>
         <div class="bi-tabs" role="tablist">${list
-          .map((b) => `<button type="button" role="tab" class="bi-tab${b === active ? ' on' : ''}" aria-selected="${b === active}" data-action="build-tab" data-item="${esc(item)}" data-id="${esc(b.id)}">${esc(b.name)}<span class="bi-pct">${pct(b)}%</span></button>`)
+          .map((b) => `<button type="button" role="tab" class="bi-tab${b === active ? ' on' : ''}" aria-selected="${b === active}" data-action="build-tab" data-item="${esc(item)}" data-id="${esc(b.id)}"${polConflicts(b).length ? ' title="Slot polarities differ from another build of this item"' : ''}>${polConflicts(b).length ? '<span class="bi-warn" aria-label="Polarity conflict">⚠</span>' : ''}${esc(b.name)}<span class="bi-pct">${pct(b)}%</span></button>`)
           .join('')}<button type="button" class="bi-tab add" data-action="build-tab-new" data-item="${esc(item)}" title="Another build for ${esc(item)}">+ New build</button></div>
         <div class="bi-body">${isOpen(active) ? buildCard(active) : buildClosed(active)}</div>
       </section>`;
@@ -2627,7 +2664,15 @@ CHANGES['build-slot-pol'] = (el) => {
   if (key === 'top') b.pols.top = el.value;
   else if (key === 'x') b.pols.x = el.value;
   else b.pols.n[Number(key.slice(1))] = el.value;
-  buildSave();
+  // Warn when this breaks another build of the item: a mod there that matched its slot no longer would.
+  const broken = siblingsOf(b)
+    .filter((o) => polAt(o, key) !== el.value)
+    .map((o) => {
+      const m = modAt(o, key);
+      const matched = m && MODS.mods[m.name]?.p && MODS.mods[m.name].p === polAt(o, key);
+      return `${o.name} has ${polName(polAt(o, key))} in ${slotName(b, key)}${matched ? `, where ${m.name} matches` : ''}`;
+    });
+  buildSave(broken.length ? `⚠ ${broken.join('. ')}. One Forma plan per ${b.item}: see the warning above the slots.` : undefined);
 };
 CHANGES['build-mod-move'] = (el) => {
   const b = buildOf(el);
