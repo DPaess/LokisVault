@@ -1,16 +1,16 @@
-// Fetches warframe.market prices for every tradable mod in public/data/mods.json, unranked and at
-// max rank, and writes public/data/modprices.json for the "Mods you could sell" list.
+// Fetches warframe.market prices for every tradable mod and arcane in public/data/mods.json, unranked
+// and at max rank, and writes public/data/modprices.json for the Sell guide's mod and arcane lists.
 //
 // Kept apart from fetch-prices.mjs because it makes two requests per mod (about 2,800, around 18
 // minutes at warframe.market's limit of 3 requests per second), and the prime part prices should
 // stay quick for the Refresh prices button. The site only reads the resulting JSON.
 //
-// Output: { generatedAt, source, mods: { name: { slug, max, r0: price, top: price } } }
+// Output: { generatedAt, source, mods: { name: { slug, max, r0: price, top: price } }, arcanes: { same } }
 //   price: { sell: cheapest live seller, sellMed: median of the five cheapest, buy: best live buy order }
 //   r0 is unranked, top is at max rank (absent when the mod has no ranks). A failed mod keeps its
 //   previous entry with stale: true.
 //
-// Usage: node scripts/fetch-mod-prices.mjs [--limit N]
+// Usage: node scripts/fetch-mod-prices.mjs [--limit N] [--only mods|arcanes]
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,9 @@ const DELAY_MS = 380; // about 2.6 requests per second
 
 const limitArg = process.argv.indexOf('--limit');
 const LIMIT = limitArg > 0 ? Number(process.argv[limitArg + 1]) : Infinity;
+// --only mods or --only arcanes refreshes one kind and keeps the other from the previous file.
+const onlyArg = process.argv.indexOf('--only');
+const ONLY = onlyArg > 0 ? process.argv[onlyArg + 1] : '';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -63,26 +66,17 @@ function summarize(top, rank) {
   return { sell: sell[0] ?? null, sellMed: median(sell.slice(0, 5)), buy: buy[0] ?? null };
 }
 
-async function main() {
-  const ours = JSON.parse(await readFile(MODS, 'utf8')).mods;
+// Prices for one kind (mods or arcanes): every catalog item with the tag whose name we know.
+async function priceKind(catalog, ours, tag, previous, label) {
   const byNorm = new Map(Object.keys(ours).map((n) => [norm(n), n]));
-
-  const catalog = (await get(`${API}/items`))?.data ?? [];
-  if (!Array.isArray(catalog) || !catalog.length) throw new Error('Unexpected /v2/items response shape');
   const wanted = [];
   for (const it of catalog) {
-    if (!it?.tags?.includes('mod')) continue;
+    if (!it?.tags?.includes(tag)) continue;
     const name = byNorm.get(norm(it?.i18n?.en?.name ?? ''));
     if (name) wanted.push({ name, slug: it.slug, max: it.maxRank ?? ours[name].max ?? 0 });
   }
-  console.log(`Matched ${wanted.length} of ${Object.keys(ours).length} mods on warframe.market`);
-
-  let previous = {};
-  try {
-    previous = JSON.parse(await readFile(OUT, 'utf8')).mods ?? {};
-  } catch {}
-
-  const mods = {};
+  console.log(`Matched ${wanted.length} of ${Object.keys(ours).length} ${label} on warframe.market`);
+  const out = {};
   let failures = 0;
   const list = wanted.slice(0, LIMIT);
   for (const [i, { name, slug, max }] of list.entries()) {
@@ -96,20 +90,34 @@ async function main() {
         if (top) entry.top = top;
         await sleep(DELAY_MS);
       }
-      mods[name] = entry;
+      out[name] = entry;
     } catch (err) {
       failures++;
-      if (previous[name]) mods[name] = { ...previous[name], stale: true };
+      if (previous[name]) out[name] = { ...previous[name], stale: true };
       console.warn(`! ${name}: ${err.message}`);
     }
-    if ((i + 1) % 100 === 0) console.log(`${i + 1}/${list.length}`);
+    if ((i + 1) % 100 === 0) console.log(`${label} ${i + 1}/${list.length}`);
   }
-  if (failures > list.length / 2) throw new Error(`Too many failures (${failures}), keeping the previous modprices.json`);
+  if (failures > list.length / 2) throw new Error(`Too many ${label} failures (${failures}), keeping the previous modprices.json`);
+  console.log(`${label}: ${Object.keys(out).length} priced, ${failures} failures`);
+  // A run cut short with --limit keeps the items it did not reach.
+  return LIMIT < Infinity ? { ...previous, ...out } : out;
+}
 
-  // A run cut short with --limit keeps the mods it did not reach.
-  const out = LIMIT < Infinity ? { ...previous, ...mods } : mods;
-  await writeFile(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), source: 'warframe.market v2, live orders only', mods: out }));
-  console.log(`modprices.json: ${Object.keys(out).length} mods, ${failures} failures`);
+async function main() {
+  const data = JSON.parse(await readFile(MODS, 'utf8'));
+  const catalog = (await get(`${API}/items`))?.data ?? [];
+  if (!Array.isArray(catalog) || !catalog.length) throw new Error('Unexpected /v2/items response shape');
+
+  let previous = {};
+  try {
+    previous = JSON.parse(await readFile(OUT, 'utf8'));
+  } catch {}
+
+  const mods = ONLY === 'arcanes' ? previous.mods ?? {} : await priceKind(catalog, data.mods, 'mod', previous.mods ?? {}, 'mods');
+  const arcanes = ONLY === 'mods' ? previous.arcanes ?? {} : await priceKind(catalog, data.arcanes, 'arcane_enhancement', previous.arcanes ?? {}, 'arcanes');
+  await writeFile(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), source: 'warframe.market v2, live orders only', mods, arcanes }));
+  console.log(`modprices.json: ${Object.keys(mods).length} mods, ${Object.keys(arcanes).length} arcanes`);
 }
 
 main().catch((err) => {
