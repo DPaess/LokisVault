@@ -1483,41 +1483,68 @@ function slotHtml(b, key) {
 }
 
 // The panel under the grid for the slot you clicked: polarity, and the mod in it.
+// Clickable ranks 0..max (and "None" for a mod you do not own), like the pips under a mod card.
+// Each button carries a value, so the click goes through the same handler a number input used.
+function rankPicker(value, max, change, name, none = false) {
+  const cell = (v, label, on, cur) => `<button type="button" class="rk${on ? ' on' : ''}${cur ? ' cur' : ''}" data-action="pick" data-pick="${change}" data-name="${esc(name)}" value="${v}" aria-pressed="${cur}">${label}</button>`;
+  return `<div class="rank-pick" role="group">${none ? cell('', 'None', false, value == null) : ''}${Array.from({ length: max + 1 }, (_, i) => cell(i, i, value != null && i <= value, value === i)).join('')}</div>`;
+}
+// The slot's polarity as its symbols. Same handler as the old select.
+function polPicker(key, pol, modPol) {
+  return `<div class="pol-pick" role="group">${['', ...POLARITIES]
+    .map((p) => `<button type="button" class="pp${p === pol ? ' cur' : ''}${p && p === modPol ? ' mod' : ''}" data-action="pick" data-pick="build-slot-pol" data-key="${key}" value="${p}" title="${polLabel(p)}${p && p === modPol ? ' (the mod\'s own polarity)' : ''}" aria-pressed="${p === pol}">${p ? polIcon(p) : '<span class="pp-none">None</span>'}</button>`)
+    .join('')}</div>`;
+}
+ACTIONS.pick = (el) => CHANGES[el.dataset.pick]?.(el);
+ACTIONS['build-deselect'] = () => {
+  ui.buildSel = null;
+  render();
+};
+
+// The panel under the grid for the slot you clicked: the mod in it (ranks, where to find it), the
+// slot's polarity, and moving or removing it.
 function slotEditor(b) {
   const key = selected(b);
   if (!key) return '<div class="small muted" style="margin-top:6px">Click a slot to edit it or set its polarity, double click a mod to take it out. Drag a mod onto another slot to move or swap it.</div>';
   const m = modAt(b, key);
   const pol = polAt(b, key);
-  const polSelect = `<label class="row small">Slot polarity
-    <select data-change="build-slot-pol" data-key="${key}">${['', ...POLARITIES].map((p) => `<option value="${p}"${p === pol ? ' selected' : ''}>${polLabel(p)}</option>`).join('')}</select></label>`;
+  const close = `<button type="button" class="small ghost" data-action="build-deselect" title="Close" aria-label="Close">✕</button>`;
+  const field = (label, aside, body) => `<div class="me-field"><div class="me-label">${label}${aside ? `<span>${aside}</span>` : ''}</div>${body}</div>`;
   if (!m) {
     const cat = buildCat(b);
     return `<div class="slot-editor">
-      <div class="row"><b>${esc(slotName(b, key))}</b><span class="muted small">empty</span><span class="spacer"></span>${polSelect}</div>
-      <form class="toolbar" data-form="build-add" style="margin:8px 0 0">
-        <input type="hidden" name="key" value="${key}">
-        <input class="grow" name="name" list="dl-build-${cat}" placeholder="Mod for this slot" autocomplete="off" data-focus="build-slot-add:${esc(b.id)}" required>
-        <button class="primary small">Put here</button>
-      </form>
+      <div class="me-head"><div class="grow"><b>${esc(slotName(b, key))}</b> <span class="muted small">empty</span></div>${close}</div>
+      <div class="me-grid">
+        ${field('Put a mod here', 'or double click one in the list below', `<form class="row" data-form="build-add">
+          <input type="hidden" name="key" value="${key}">
+          <input class="grow" name="name" list="dl-build-${cat}" placeholder="Mod name" autocomplete="off" data-focus="build-slot-add:${esc(b.id)}" required>
+          <button class="primary small">Put here</button></form>`)}
+        ${field('Slot polarity', '', polPicker(key, pol, ''))}
+      </div>
     </div>`;
   }
   const info = MODS.mods[m.name];
   const have = modRank(m.name);
   const left = modEndoLeft(m.name, m.rank);
+  const how = slotMatch(info.p, pol);
+  const top = key === 'top';
   const targets = ['top', 'x', 'n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7'].filter((k) => k === key || (fitsSlot(b, m.name, k) && (!modAt(b, k) || fitsSlot(b, modAt(b, k).name, key))));
   return `<div class="slot-editor">
-    <div class="row">${artImg(info.i, 'thumb')}<b>${esc(m.name)}</b><span class="small muted">${RARITY_NAME[info.r]} ${esc(info.t)} mod · ${polLabel(info.p)} · max R${info.max}${info.w ? ` · <a href="${esc(info.w)}" target="_blank" rel="noopener">Wiki ↗</a>` : ''}</span></div>
-    ${have == null ? `<div class="small muted" style="margin-top:4px">Where: ${whereFrom({ ...info, w: null })}</div>` : ''}
-    <div class="row" style="margin-top:8px">
-      <label class="row small" title="Rank of your copy, empty if you do not have it. Shared by every build.">Your copy
-        <input type="number" min="0" max="${info.max}" step="1" value="${have ?? ''}" placeholder="none" data-change="mod-have" data-name="${esc(m.name)}" data-focus="mod-have:${esc(b.id)}:${esc(m.name)}" style="width:70px"></label>
-      <label class="row small">Target rank
-        <input type="number" min="0" max="${info.max}" step="1" value="${m.rank}" data-change="build-mod-rank" data-name="${esc(m.name)}" data-focus="build-mod-rank:${esc(b.id)}:${esc(m.name)}" style="width:70px"></label>
-      ${polSelect}
-      ${targets.length > 1 ? `<label class="row small">Move to <select data-change="build-mod-move" data-name="${esc(m.name)}">${targets.map((k) => `<option value="${k}"${k === key ? ' selected' : ''}>${esc(slotName(b, k))}</option>`).join('')}</select></label>` : ''}
-      <span class="spacer"></span>
-      <span class="small muted">${left ? `${fmtNum(left)} Endo to go` : have == null ? '' : 'Ranked'}</span>
-      <button class="small ghost danger" data-action="build-mod-remove" data-name="${esc(m.name)}">Remove</button>
+    <div class="me-head">
+      ${artImg(info.i, 'me-thumb')}
+      <div class="grow">
+        <div class="me-title"><b>${esc(m.name)}</b><span class="badge rar-${info.r}">${RARITY_NAME[info.r]}</span>${have == null ? '<span class="badge miss-b">Not owned</span>' : ''}</div>
+        <div class="small muted">${esc(info.t)} mod · ${polIcon(info.p)} ${polLabel(info.p)} · max rank ${info.max} · ${esc(slotName(b, key))}${info.w ? ` · <a href="${esc(info.w)}" target="_blank" rel="noopener">Wiki ↗</a>` : ''}</div>
+      </div>
+      <button class="small danger" data-action="build-mod-remove" data-name="${esc(m.name)}">Remove</button>
+      ${close}
+    </div>
+    ${have == null ? `<div class="me-find small"><b>Where to find it</b> ${whereFrom({ ...info, w: null })}</div>` : ''}
+    <div class="me-grid">
+      ${field('Your copy', 'shared by every build', rankPicker(have, info.max, 'mod-have', m.name, true))}
+      ${field('Rank for this build', left ? `${fmtNum(left)} Endo to go` : have == null ? '' : '<b class="ok">Ranked</b>', rankPicker(m.rank, info.max, 'build-mod-rank', m.name))}
+      ${field('Slot polarity', how === 'match' ? `<b class="ok">Matches, ${top ? 'double capacity' : 'half drain'}</b>` : how === 'mismatch' ? `<b class="miss">Mismatch, ${top ? 'less capacity' : 'more drain'}</b>` : 'No polarity bonus', polPicker(key, pol, info.p))}
+      ${targets.length > 1 ? field('Move to', 'or drag it', `<select data-change="build-mod-move" data-name="${esc(m.name)}">${targets.map((k) => `<option value="${k}"${k === key ? ' selected' : ''}>${esc(slotName(b, k))}</option>`).join('')}</select>`) : ''}
     </div>
   </div>`;
 }

@@ -439,3 +439,29 @@ details.note > summary { cursor: pointer; }
 @media (hover: none) { .mod-x { opacity: 1; } }
 
 .mod-card.picked .mc-frame { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
+
+/* Slot editor: header with the mod, then ranks and polarity as clickable pickers */
+.me-head { display: flex; align-items: center; gap: 12px; }
+.me-thumb { width: 56px; height: 56px; border-radius: 6px; object-fit: cover; flex: none; }
+.me-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 16px; margin-bottom: 2px; }
+.me-title .badge { font-size: 10px; }
+.badge.rar-C { color: #d39a6a; border-color: rgba(211, 154, 106, 0.5); }
+.badge.rar-U { color: #d6dbe4; border-color: rgba(214, 219, 228, 0.5); }
+.badge.rar-R { color: var(--gold); border-color: rgba(217, 181, 106, 0.5); }
+.badge.rar-L { color: #f2f2f2; border-color: rgba(255, 255, 255, 0.6); }
+.badge.miss-b { color: var(--bad); border-color: rgba(239, 122, 122, 0.5); }
+.me-find { margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: rgba(239, 122, 122, 0.08); border: 1px solid rgba(239, 122, 122, 0.25); }
+.me-find b { margin-right: 6px; }
+.me-grid { display: flex; flex-wrap: wrap; gap: 14px 28px; margin-top: 12px; }
+.me-field { min-width: 0; flex: 0 1 auto; }
+.me-label { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.me-label span { text-transform: none; letter-spacing: 0; }
+.rank-pick, .pol-pick { display: flex; flex-wrap: wrap; gap: 3px; }
+.rank-pick .rk, .pol-pick .pp { min-width: 27px; height: 28px; padding: 0 5px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.rank-pick .rk:hover, .pol-pick .pp:hover { border-color: var(--gold); color: var(--text); }
+.rank-pick .rk.on { background: rgba(111, 210, 255, 0.14); border-color: rgba(111, 210, 255, 0.45); color: #bfe9ff; }
+.rank-pick .rk.cur, .pol-pick .pp.cur { background: var(--gold); border-color: var(--gold); color: #14161c; font-weight: 700; }
+.pol-pick .pp .pol-ico { font-size: 17px; }
+.pol-pick .pp.mod:not(.cur) { border-color: rgba(124, 240, 143, 0.55); }
+.pp-none { font-size: 12px; }
+@media (max-width: 600px) { .me-head { flex-wrap: wrap; } }
