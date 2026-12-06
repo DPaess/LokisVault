@@ -962,6 +962,18 @@ function moveMod(b, m, key) {
 }
 // A free normal slot for a mod: the one asked for, else one of the mod's polarity, else one
 // without a polarity, else any.
+// The free slot a new mod goes to, in Danilo's order (2026-12-05): same polarity, then a slot with no
+// polarity, then Any (Omni), then another polarity. The exilus counts too for mods that fit it, and wins
+// a tie with a normal slot so the eight stay free. Within a rank, slots go left to right.
+function bestFreeSlot(b, name) {
+  const info = MODS.mods[name];
+  const keys = [...(info.x && SLOTS[buildCat(b)].exilus ? ['x'] : []), ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `n${i}`)].filter((k) => !modAt(b, k));
+  const rank = (k) => {
+    const p = polAt(b, k);
+    return p && p === info.p ? 0 : !p ? 1 : p === 'universal' && info.p !== 'umbra' ? 2 : 3;
+  };
+  return keys.map((k, i) => [k, rank(k), i]).sort((x, y) => x[1] - y[1] || x[2] - y[2])[0]?.[0] ?? null;
+}
 function freeNormal(b, pol, want = null) {
   const free = [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => !modAt(b, `n${i}`));
   if (want != null && free.includes(want)) return want;
@@ -1306,11 +1318,7 @@ function addToBuild(b, part, rank, key = null) {
   let at = null;
   if (key && !modAt(b, key) && fitsSlot(b, part.name, key)) at = key;
   else if (info.c === 'AURA' || info.t === 'Stance') at = fitsSlot(b, part.name, 'top') && !modAt(b, 'top') ? 'top' : null;
-  else if (info.x && slots.exilus && !modAt(b, 'x')) at = 'x';
-  else {
-    const pos = freeNormal(b, info.p);
-    at = pos == null ? null : `n${pos}`;
-  }
+  else at = bestFreeSlot(b, part.name);
   if (!at) return `No free slot for ${part.name}`;
   const m = { name: part.name, rank: Math.min(rank ?? info.max, info.max) };
   placeAt(b, m, at);
@@ -2134,8 +2142,9 @@ ACTIONS['coll-put'] = (el, e) => {
   }
   ui.collPick = null;
   const key = selected(b);
-  // Fill the selected slot when it is a mod slot and the mod fits, else the first free one.
-  putFromStrip(b, el.dataset.add, key && key[0] !== 'a' && fitsSlot(b, el.dataset.add, key) ? key : null);
+  // Fill the selected slot when it is an empty mod slot the mod fits, else the best free one (bestFreeSlot).
+  // An occupied selected slot is skipped: it is usually the mod just put in, and replacing it surprised.
+  putFromStrip(b, el.dataset.add, key && key[0] !== 'a' && !modAt(b, key) && fitsSlot(b, el.dataset.add, key) ? key : null);
 };
 const collOf = (el) => ui.coll[buildOf(el).id];
 INPUTS['coll-q'] = (el) => {
