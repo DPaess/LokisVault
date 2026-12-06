@@ -2095,11 +2095,13 @@ function modsCollection() {
         ? `<div class="mod-coll ${cardsCls()}">${pg.items
             .map((n) => {
               const info = MODS.mods[n];
-              const have = modRank(n);
               const uses = need.get(n);
-              return `<div class="coll-item">${modCard(n, { have, target: uses?.rank ?? null })}
-                  ${ownCtl('mod', n, info, have)}
-                </div>`;
+              const stacks = stacksOf('mod', n);
+              if (!stacks.length)
+                return `<div class="coll-item">${modCard(n, { have: null, target: uses?.rank ?? null })}${stackCtl('mod', n, info, null)}</div>`;
+              return stacks
+                .map((st, k) => `<div class="coll-item">${modCard(n, { have: st.rank, target: k === 0 ? uses?.rank ?? null : null })}${stackCtl('mod', n, info, st, k === 0)}</div>`)
+                .join('');
             })
             .join('')}</div>${pg.more}`
         : `<div class="empty">${owned ? 'No mod matches these filters.' : 'No mods yet. Add the ones you own above, or set their rank inside a build.'}</div>`
@@ -2165,89 +2167,104 @@ const spareText = (kind, name) => {
   const by = Object.entries(sparesOf(kind, name)).sort((a, b) => a[0] - b[0]);
   return by.length ? ` · spares ${by.map(([r, n]) => `${n}×R${r}`).join(', ')}` : '';
 };
-// Spare copies under a card, one chip per rank (Danilo's pick on 2026-12-06): − count ×Rn +, the count
-// typeable, then + Spare to add one at any rank (it opens the ranks to pick). kind is 'mod' or 'arc'.
-function sparesRow(kind, name, max) {
-  const nm = esc(name);
-  const by = Object.entries(sparesOf(kind, name)).sort((a, b) => a[0] - b[0]);
-  const open = ui.spareAdd?.kind === kind && ui.spareAdd.name === name;
-  const chip = ([r, n]) => `<span class="spare-chip" title="${n} spare cop${n === 1 ? 'y' : 'ies'} at rank ${r}">
-      <button class="sc-btn" data-action="spare-step" data-kind="${kind}" data-name="${nm}" data-rank="${r}" data-d="-1" aria-label="One spare less at R${r}">−</button>
-      <input class="sc-in" type="number" min="0" max="999" step="1" value="${n}" data-change="spare-set" data-kind="${kind}" data-name="${nm}" data-rank="${r}" data-focus="spare:${kind}:${nm}:${r}" aria-label="Spares of ${nm} at R${r}"><span class="sc-r">R${r}</span>
-      <button class="sc-btn" data-action="spare-step" data-kind="${kind}" data-name="${nm}" data-rank="${r}" data-d="1" aria-label="One spare more at R${r}">+</button>
-    </span>`;
-  return `<div class="spares-row">
-    <span class="sr-label">Spares</span>
-    ${by.map(chip).join('')}
-    <button class="sc-add${open ? ' on' : ''}" data-action="spare-open" data-kind="${kind}" data-name="${nm}" title="Add a spare copy at a rank" aria-expanded="${open}">+ Spare</button>
-    ${open ? `<div class="sc-pick" role="group" aria-label="Rank of the spare">${Array.from({ length: max + 1 }, (_, r) => `<button class="rk" data-action="spare-add" data-kind="${kind}" data-name="${nm}" data-rank="${r}">R${r}</button>`).join('')}</div>` : ''}
-  </div>`;
+// Every copy you hold, grouped by rank, highest first: [{ rank, count }]. The first is your copy
+// (the one builds use) with any spares at the same rank.
+function stacksOf(kind, name) {
+  const own = ownOf(kind)[name];
+  const by = { ...sparesOf(kind, name) };
+  if (own != null) by[own] = (by[own] ?? 0) + 1;
+  return Object.entries(by).map(([r, n]) => ({ rank: Number(r), count: n })).filter((x) => x.count > 0).sort((a, b) => b.rank - a.rank);
 }
-ACTIONS['spare-open'] = (el) => {
-  const k = { kind: el.dataset.kind, name: el.dataset.name };
-  ui.spareAdd = ui.spareAdd?.kind === k.kind && ui.spareAdd.name === k.name ? null : k;
-  render();
-};
-ACTIONS['spare-add'] = (el) => {
-  const { kind, name, rank } = el.dataset;
-  setSpare(kind, name, Number(rank), (sparesOf(kind, name)[rank] ?? 0) + 1);
-  ui.spareAdd = null;
-  buildSave(`${name}: one spare at R${rank}`);
-};
-ACTIONS['spare-step'] = (el) => {
-  const { kind, name, rank } = el.dataset;
-  setSpare(kind, name, Number(rank), (sparesOf(kind, name)[rank] ?? 0) + Number(el.dataset.d));
-  buildSave(`${name}${spareText(kind, name) || ': no spares'}`);
-};
-CHANGES['spare-set'] = (el) => {
-  const { kind, name, rank } = el.dataset;
-  setSpare(kind, name, Number(rank), clampInt(el.value, 0, 999));
-  buildSave(`${name}${spareText(kind, name) || ': no spares'}`);
-};
-// The controls under a card in the Mods and Arcanes tabs: the rank of your copy as a stepper with
-// Max and ✕ (remove after a confirmation), then the spares by rank. One you do not own gets I have it and where to find it.
-function ownCtl(kind, n, info, have) {
+// Set one rank's count and store the result: the highest rank becomes your copy, the rest spares.
+function setStack(kind, name, rank, count) {
+  const ranks = stacksOf(kind, name).flatMap((x) => Array(x.rank === rank ? 0 : x.count).fill(x.rank));
+  ranks.push(...Array(Math.max(0, count)).fill(rank));
+  if (!ranks.length) {
+    delete ownOf(kind)[name];
+    delete (kind === 'arc' ? state.arcSpares : state.modSpares)[name];
+  } else addCopies(kind, name, ranks, true);
+}
+// One card per rank you hold, like the game's collection (Danilo's pick on 2026-12-06), each with a
+// Rank stepper (it moves one copy, so a stack of several splits like in the game) and a Copies stepper
+// with ✕. The top card is your copy. One you do not own gets I have it and where to find it.
+function stackCtl(kind, n, info, st, top) {
   const nm = esc(n);
-  if (have == null)
-    return `<div class="mod-ctl not-owned">
+  if (!st)
+    return `<div class="stack-tag">&nbsp;</div><div class="mod-ctl not-owned">
       <button class="small primary" data-action="own-got" data-kind="${kind}" data-name="${nm}">I have it</button>
       ${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where to get it ↗</a>` : ''}
     </div>`;
-  const step = (d, on, label) => `<button class="st-btn" data-action="own-step" data-kind="${kind}" data-d="${d}" data-name="${nm}" ${on ? '' : 'disabled'} aria-label="${label}">${d > 0 ? '+' : '−'}</button>`;
-  return `<div class="mod-ctl">
-    <div class="stepper" title="Rank of your copy">
-      ${step(-1, have > 0, 'Rank down')}
-      <span class="st-val"><small>Rank</small><b>${have}<span class="muted">/${info.max}</span></b></span>
-      ${step(1, have < info.max, 'Rank up')}
-      ${have < info.max ? `<button class="st-max" data-action="own-max" data-kind="${kind}" data-name="${nm}" title="Set to max rank">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
-      <button class="st-x" data-action="${kind === 'arc' ? 'arc-forget' : 'mod-forget'}" data-name="${nm}" title="Remove from your ${kind === 'arc' ? 'arcanes' : 'mods'}" aria-label="Remove ${nm}">✕</button>
+  const a = (act, extra = '') => `data-action="${act}" data-kind="${kind}" data-name="${nm}" data-rank="${st.rank}"${extra}`;
+  return `<div class="stack-tag${top ? ' own' : ''}">${top ? 'Your copy' : st.count > 1 ? 'Spares' : 'Spare'}</div>
+  <div class="mod-ctl">
+    <div class="stepper" title="Rank of ${st.count > 1 ? 'one of these copies' : 'this copy'}">
+      <button class="st-btn" ${a('stack-rank', ' data-d="-1"')} ${st.rank > 0 ? '' : 'disabled'} aria-label="Rank down">−</button>
+      <span class="st-val"><small>Rank</small><b>${st.rank}<span class="muted">/${info.max}</span></b></span>
+      <button class="st-btn" ${a('stack-rank', ' data-d="1"')} ${st.rank < info.max ? '' : 'disabled'} aria-label="Rank up">+</button>
+      ${st.rank < info.max ? `<button class="st-max" ${a('stack-max')} title="Max rank">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
     </div>
-    ${sparesRow(kind, n, info.max)}
+    <div class="stepper" title="Copies at this rank">
+      <button class="st-btn" ${a('stack-step', ' data-d="-1"')} aria-label="One copy less">−</button>
+      <span class="st-val"><small>Copies</small><input class="st-in" type="number" min="0" max="999" step="1" value="${st.count}" data-change="stack-set" data-kind="${kind}" data-name="${nm}" data-rank="${st.rank}" data-focus="stack:${kind}:${nm}:${st.rank}" aria-label="Copies of ${nm} at R${st.rank}"></span>
+      <button class="st-btn" ${a('stack-step', ' data-d="1"')} aria-label="One copy more">+</button>
+      <button class="st-x" ${a('stack-remove')} title="Remove these copies" aria-label="Remove ${nm} R${st.rank}">✕</button>
+    </div>
   </div>`;
 }
 const ownOf = (kind) => (kind === 'arc' ? state.arcanes : state.mods);
 const infoOf = (kind, n) => (kind === 'arc' ? MODS.arcanes : MODS.mods)[n];
-ACTIONS['own-step'] = (el) => {
+const stackAt = (kind, name, rank) => stacksOf(kind, name).find((x) => x.rank === rank)?.count ?? 0;
+// Move one copy from its rank to another (ranking it up or down).
+function moveCopy(kind, name, from, to) {
+  const at = stackAt(kind, name, from);
+  if (!at || from === to) return;
+  const toN = stackAt(kind, name, to);
+  setStack(kind, name, from, at - 1);
+  setStack(kind, name, to, toN + 1);
+}
+ACTIONS['stack-rank'] = (el) => {
   const { kind, name } = el.dataset;
-  const own = ownOf(kind);
-  own[name] = Math.max(0, Math.min(infoOf(kind, name).max, (own[name] ?? 0) + Number(el.dataset.d)));
-  buildSave(`${name}: rank ${own[name]}`);
+  const from = Number(el.dataset.rank);
+  const to = Math.max(0, Math.min(infoOf(kind, name).max, from + Number(el.dataset.d)));
+  moveCopy(kind, name, from, to);
+  buildSave(`${name}: a copy to R${to}`);
 };
-ACTIONS['own-max'] = (el) => {
+ACTIONS['stack-max'] = (el) => {
   const { kind, name } = el.dataset;
-  ownOf(kind)[name] = infoOf(kind, name).max;
-  buildSave(`${name}: max rank`);
+  const max = infoOf(kind, name).max;
+  moveCopy(kind, name, Number(el.dataset.rank), max);
+  buildSave(`${name}: a copy to max rank`);
+};
+ACTIONS['stack-step'] = (el) => {
+  const { kind, name } = el.dataset;
+  const r = Number(el.dataset.rank);
+  const n = stackAt(kind, name, r) + Number(el.dataset.d);
+  if (n <= 0 && stacksOf(kind, name).length === 1) return ACTIONS['stack-remove'](el);
+  setStack(kind, name, r, n);
+  buildSave(`${name} R${r}: ${Math.max(0, n)} cop${n === 1 ? 'y' : 'ies'}`);
+};
+CHANGES['stack-set'] = async (el) => {
+  const { kind, name } = el.dataset;
+  const r = Number(el.dataset.rank);
+  const n = clampInt(el.value, 0, 999);
+  if (!n && stacksOf(kind, name).length === 1) return ACTIONS['stack-remove'](el);
+  setStack(kind, name, r, n);
+  buildSave(`${name} R${r}: ${n} cop${n === 1 ? 'y' : 'ies'}`);
+};
+ACTIONS['stack-remove'] = async (el) => {
+  const { kind, name } = el.dataset;
+  const r = Number(el.dataset.rank);
+  const n = stackAt(kind, name, r);
+  const last = stacksOf(kind, name).length === 1;
+  const what = kind === 'arc' ? 'arcanes' : 'mods';
+  if (!(await ask(last ? `Remove ${name} from your ${what}?` : `Remove your ${n > 1 ? `${n} copies` : 'copy'} of ${name} at R${r}?`, { ok: 'Remove', danger: true }))) return render();
+  checkpoint();
+  setStack(kind, name, r, 0);
+  buildSave(last ? `${name} removed from your ${what}` : `${name} R${r} removed`, true);
 };
 ACTIONS['own-got'] = (el) => {
   ownOf(el.dataset.kind)[el.dataset.name] = 0;
   buildSave(`${el.dataset.name}: rank 0`);
-};
-ACTIONS['mod-forget'] = async (el) => {
-  if (!(await ask(`Remove ${el.dataset.name} from your mods? Its rank and spare copies go too.`, { ok: 'Remove', danger: true }))) return;
-  checkpoint();
-  delete state.mods[el.dataset.name];
-  delete state.modSpares[el.dataset.name];
-  buildSave(`${el.dataset.name} removed from your mods`, true);
 };
 
 // ---- Arcanes -------------------------------------------------------------------
@@ -2295,16 +2312,17 @@ function arcanesView() {
         ? `<div class="arc-coll">${pg.items
             .map((n) => {
               const info = MODS.arcanes[n];
-              const have = arcRank(n);
               const uses = need.get(n);
-              // Like a card in the Mods tab: the arcane, then its rank and spares.
-              return `<div class="arc-item coll-item${have == null ? ' missing' : ''}">
+              // Like the Mods tab: one card per rank you hold, your copy first.
+              const card = (st, k) => `<div class="arc-item coll-item${st ? '' : ' missing'}">
                 ${arcFig(info)}
                 <b class="arc-name">${esc(n)}</b>
                 <span class="small muted">${esc(info.t)} · max R${info.max}</span>
-                ${diamonds(have ?? -1, uses ? uses.rank : 0, info.max)}
-                ${ownCtl('arc', n, info, have)}
+                ${diamonds(st ? st.rank : -1, k === 0 && uses ? uses.rank : 0, info.max)}
+                ${stackCtl('arc', n, info, st, k === 0)}
               </div>`;
+              const stacks = stacksOf('arc', n);
+              return stacks.length ? stacks.map(card).join('') : card(null, 0);
             })
             .join('')}</div>${pg.more}`
         : `<div class="empty">${owned ? 'No arcane matches these filters.' : 'No arcanes yet. Add the ones you own above, or paste a list.'}</div>`
@@ -2318,13 +2336,6 @@ INPUTS['arcs-q'] = (el) => {
 CHANGES['arcs-filter'] = (el) => {
   ui.arcs[el.dataset.key] = el.type === 'checkbox' ? el.checked : el.value;
   render();
-};
-ACTIONS['arc-forget'] = async (el) => {
-  if (!(await ask(`Remove ${el.dataset.name} from your arcanes? Its rank and spare copies go too.`, { ok: 'Remove', danger: true }))) return;
-  checkpoint();
-  delete state.arcanes[el.dataset.name];
-  delete state.arcSpares[el.dataset.name];
-  buildSave(`${el.dataset.name} removed from your arcanes`, true);
 };
 // "Arcane Energize R5", "Arcane Grace R3 x2", "7x Molt Augmented": count copies at that rank.
 function parseArcaneLine(line) {

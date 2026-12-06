@@ -651,8 +651,6 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .arc-item.coll-item .mod-ctl { width: 100%; }
 .arc-item .coll-remove { left: 6px; top: 6px; }
 .arc-item .mod-uses { max-width: 100%; }
-.arc-item .stepper { grid-template-columns: 26px minmax(0, 1fr) 26px 34px 26px; max-width: 100%; }
-.arc-item .stepper .st-in { width: 30px; }
 .arc-item .stepper .st-val { gap: 3px; }
 .arc-item .stepper .st-val small { letter-spacing: 0; }
 .stepper .st-x { border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); font-size: 12px; padding: 0; cursor: pointer; }
@@ -687,26 +685,7 @@ button.danger-solid:hover { background: #d4564f; border-color: #d4564f; }
 .best.w-crack, .best-key.w-crack { background: #e8c069; }
 .best.w-farm, .best-key.w-farm { background: #6fc3ff; }
 .best.w-relics, .best-key.w-relics { background: #c79bff; }
-/* Spares per rank under a mod or arcane card: chips, + Spare, the rank picker and ✕ */
-.spares-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; margin-top: 6px; width: 100%; max-width: 230px; margin-inline: auto; }
-.spares-row .sr-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-right: 2px; }
-.spare-chip { display: inline-flex; align-items: center; height: 24px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,0.03); }
-.spare-chip .sc-btn { width: 20px; height: 22px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; border-radius: 10px; }
-.spare-chip .sc-btn:hover { color: var(--text); background: rgba(255,255,255,0.08); }
-.spare-chip .sc-in { width: 22px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--text); font: inherit; font-size: 12px; font-weight: 700; text-align: right; -moz-appearance: textfield; }
-.spare-chip .sc-in::-webkit-outer-spin-button, .spare-chip .sc-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.spare-chip .sc-in:focus { border-color: var(--gold); outline: none; }
-.spare-chip .sc-r { font-size: 11px; color: var(--muted); margin-left: 2px; }
-.spare-chip .sc-r::before { content: '×'; margin-right: 1px; }
-.sc-add { height: 24px; padding: 0 8px; border: 1px dashed var(--line); border-radius: 12px; background: none; color: var(--muted); font-size: 11px; cursor: pointer; }
-.sc-add:hover, .sc-add.on { color: var(--gold); border-color: var(--gold); }
-.spares-row .st-x { height: 24px; width: 24px; border-radius: 12px; }
-.sc-pick { flex-basis: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; padding: 4px 0 2px; }
-.sc-pick .rk { min-width: 30px; height: 24px; padding: 0 5px; font-size: 11px; }
-.spares-row .st-x { border: 1px solid var(--line); background: none; color: var(--muted); font-size: 12px; padding: 0; cursor: pointer; }
-.spares-row .st-x:hover { color: #ff8a8a; border-color: rgba(255, 110, 110, 0.5); background: rgba(255, 110, 110, 0.1); }
-.sc-pick .rk { border-radius: 5px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
-.sc-pick .rk:hover { border-color: var(--gold); color: var(--text); }
-.spares-row .spare-chip input.sc-in { width: 22px; min-width: 0; flex: none; padding: 0; height: 20px; }
-.spares-row .sc-pick { order: 10; }
-.mod-ctl .stepper { grid-template-columns: 26px minmax(0, 1fr) 26px 34px 26px; }
+.mod-ctl .stepper { grid-template-columns: 26px minmax(0, 1fr) 26px 34px; }
+.mod-ctl .stepper .st-in { width: 30px; }
+.stack-tag { text-align: center; font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 4px 0 2px; }
+.stack-tag.own { color: var(--gold); }
