@@ -49,8 +49,8 @@ async function get(url, attempt = 1) {
   return res.json();
 }
 
-// Only players who are online or in game can actually trade, and only orders at the asked rank count.
-const isLive = (o) => ['ingame', 'online'].includes(o?.user?.status);
+// Only players in game right now count (Danilo, 2026-12-06), and only orders at the asked rank.
+const isLive = (o) => o?.user?.status === 'ingame';
 const median = (xs) => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);

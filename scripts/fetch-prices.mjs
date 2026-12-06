@@ -41,8 +41,8 @@ async function get(url, attempt = 1) {
   return res.json();
 }
 
-// Orders from players who are online or in game are the only ones you can actually trade with.
-const isLive = (o) => ['ingame', 'online'].includes(o?.user?.status);
+// Only players in game right now count (Danilo, 2026-12-06): an online player on the website may not answer.
+const isLive = (o) => o?.user?.status === 'ingame';
 const median = (xs) => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);

@@ -52,7 +52,7 @@ Why prices are fetched by a GitHub Action instead of the browser: warframe.marke
 * `@wfcd/items` (npm, Warframe Community Developers): masterable items, prime sets, components, ducats. Note: in current versions the items only reference components by `uniqueName`. Full component records (name, `ducats`, `tradable`, `drops`) live in `data/json/Components.json`. The package `exports` field blocks `require('@wfcd/items/...')` subpaths, so the script reads files from `node_modules/@wfcd/items/data/json` by path.
 * `https://raw.githubusercontent.com/WFCD/warframe-drop-data/main/data/relics.json`: every relic with rewards and chances per refinement (DE's official drop tables).
 * `.../data/all.slim.json`: every mission/bounty drop. A relic counts as **farmable now** if `"<Era> <Name> Relic"` appears there. Prime Resurgence (Varzia, Aya) relics are not in drop tables, so they show as vaulted. Mention that in the UI.
-* `https://api.warframe.market/v2`: `GET /items` (catalog with `slug`, `i18n.en.name`, `ducats`) and `GET /orders/item/{slug}/top` (top buy and sell orders, `data.buy[]` / `data.sell[]` with `platinum`, `rank`, `user.status`). Send headers `Language: en`, `Platform: pc`, `Crossplay: true`. Only orders whose user status is `ingame` or `online` count.
+* `https://api.warframe.market/v2`: `GET /items` (catalog with `slug`, `i18n.en.name`, `ducats`) and `GET /orders/item/{slug}/top` (top buy and sell orders, `data.buy[]` / `data.sell[]` with `platinum`, `rank`, `user.status`). Send headers `Language: en`, `Platform: pc`, `Crossplay: true`. Only orders whose user status is `ingame` count (Danilo, 2026-12-06: online on the website is not enough).
 
 ### `public/data/items.json` shape (produced by build-data.mjs)
 

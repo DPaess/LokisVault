@@ -39,7 +39,7 @@ const bar = (a, b) => `<div class="bar"><span style="width:${pct(a, b).toFixed(1
 const priceEntry = (name) => PRICES[name] ?? null;
 // A built item used as an ingredient (Bronco Prime for Akbronco Prime) trades as its set.
 const priceKey = (name) => (PRICES[name] || !DATA?.parts[name]?.built ? name : `${name} Set`);
-// The price is the cheapest seller who is online or in game right now (as of the daily refresh).
+// The price is the cheapest seller who is in game right now (as of the daily refresh).
 const priceOf = (name) => PRICES[priceKey(name)]?.sell ?? PRICES[priceKey(name)]?.sellMed ?? null;
 const setPrice = (set) => priceOf(`${set} Set`);
 const relicPrice = (relic) => priceOf(`${relic} Relic`);
@@ -3200,14 +3200,14 @@ VIEWS.trade = () => {
   }
   if (ui.tradeSec === 'arcanes' && MODS) {
     const partsN = Object.keys(state.parts).filter((p) => spareOf(needs(), p) > 0).length;
-    return `${head('Market: sell, ducats, dissolve or farm', 'Spare arcanes are the copies beyond what your builds need for their ranks. Prices are the lowest sell order from a player online or in game on warframe.market.')}
+    return `${head('Market: sell, ducats, dissolve or farm', 'Spare arcanes are the copies beyond what your builds need for their ranks. Prices are the lowest sell order from a player in game on warframe.market.')}
       ${pricePanel()}
       ${tradeSwitch('arcanes')}
       ${arcSellPanel()}`;
   }
   if (ui.tradeSec === 'mods' && MODS) {
     const partsN = Object.keys(state.parts).filter((p) => spareOf(needs(), p) > 0).length;
-    return `${head('Market: sell, ducats, dissolve or farm', 'Spare mods are the copies beyond the one you use, plus mods no build uses. Prices are the lowest sell order from a player online or in game on warframe.market.')}
+    return `${head('Market: sell, ducats, dissolve or farm', 'Spare mods are the copies beyond the one you use, plus mods no build uses. Prices are the lowest sell order from a player in game on warframe.market.')}
       ${pricePanel()}
       ${tradeSwitch('mods')}
       ${modSellPanel()}`;
@@ -3247,7 +3247,7 @@ VIEWS.trade = () => {
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
 
   return `
-    ${head('Market: sell, ducats, dissolve or farm', 'Spare parts are the ones you own beyond what your wishlist needs. Prices are the lowest sell order from a player online or in game on warframe.market, at the time of the last refresh.')}
+    ${head('Market: sell, ducats, dissolve or farm', 'Spare parts are the ones you own beyond what your wishlist needs. Prices are the lowest sell order from a player in game on warframe.market, at the time of the last refresh.')}
     ${pricePanel()}
     ${tradeSwitch('parts')}
     <div class="panel" style="margin-bottom:14px">
@@ -3572,7 +3572,7 @@ function farmDropsPanel() {
     <p class="small muted">${
       shop
         ? 'Mods and arcanes a syndicate, Conclave or Cephalon Simaris sells for standing, at their unranked price. Standing you would spend anyway can turn into plat this way.'
-        : 'Unranked price (lowest sell order from a player online or in game) and the best place each one drops. Plat per 100 tries is price × chance, a try being one kill, one container or one reward, depending on the source. Rare items can take a while to sell.'
+        : 'Unranked price (lowest sell order from a player in game) and the best place each one drops. Plat per 100 tries is price × chance, a try being one kill, one container or one reward, depending on the source. Rare items can take a while to sell.'
     }</p>
     <div class="toolbar">
       <input type="search" placeholder="Search item or source" value="${esc(f.q)}" data-input="farmdrop-q" data-focus="farmdrop-q" aria-label="Search drops">
@@ -3719,7 +3719,7 @@ function modSellPanel() {
   const owned = Object.keys(state.mods).length + Object.keys(state.modSpares).length;
   return `<div class="panel" style="margin-top:14px">
     <h3>Mods to sell or dissolve</h3>
-    <p class="small muted">Spare copies sell unranked. Your only copy of a mod is listed when no build uses it, priced at its rank (maxed or unranked). Lowest sell order from a player online or in game, mod prices from ${MODPRICES_AT ? new Date(MODPRICES_AT).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'never'}. Set spares in the <a href="#mods">Mods</a> tab.</p>
+    <p class="small muted">Spare copies sell unranked. Your only copy of a mod is listed when no build uses it, priced at its rank (maxed or unranked). Lowest sell order from a player in game, mod prices from ${MODPRICES_AT ? new Date(MODPRICES_AT).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'never'}. Set spares in the <a href="#mods">Mods</a> tab.</p>
     <label class="row" style="margin:8px 0">Dissolve for Endo when a mod sells for less than
       <input type="number" min="1" step="1" value="${dissolveBelow()}" data-change="dissolve-below" data-focus="dissolve-below" aria-label="Dissolve below this many plat"> plat</label>
     <p class="small muted" style="margin:0 0 8px">Below that a trade is not worth your time, and mods with no live orders cannot be sold, so they go to Dissolve. Raise the number to dissolve more.</p>
