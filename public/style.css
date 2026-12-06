@@ -544,3 +544,22 @@ details.note > summary { cursor: pointer; }
 .forma-pips .pip.on { background: var(--gold); }
 .build-foot button.danger { color: #ff8a8a; border-color: rgba(255, 110, 110, 0.5); }
 .build-foot button.danger:hover { background: rgba(255, 110, 110, 0.12); }
+
+/* Builds: Archon shard slots */
+.shard-row { display: flex; gap: 14px; align-items: center; padding: 6px 4px 10px; }
+.shard-slot { width: 34px; height: 34px; padding: 0; background: none; border: none; cursor: pointer; display: grid; place-items: center; }
+.shard-slot i { width: 22px; height: 22px; transform: rotate(45deg); border: 2px solid rgba(255,255,255,0.25); border-radius: 3px; display: block; background: transparent; transition: transform 0.12s; }
+.shard-slot.empty i { border-style: dashed; }
+.shard-slot.locked { cursor: default; opacity: 0.3; }
+.shard-slot:not(.locked):hover i { transform: rotate(45deg) scale(1.12); }
+.shard-slot[class*="sw-"] { background: none !important; }
+.shard-slot.sw-crimson i { background: #d0473f; } .shard-slot.sw-azure i { background: #3f8fd0; } .shard-slot.sw-amber i { background: #d9a03a; }
+.shard-slot.sw-violet i { background: #9a5fd0; } .shard-slot.sw-emerald i { background: #3fae6a; } .shard-slot.sw-topaz i { background: #d07a2f; }
+.shard-slot.planned i { opacity: 0.45; }
+.shard-slot.tau i { border-color: var(--gold); box-shadow: 0 0 8px rgba(217,181,106,0.7); }
+.shard-slot.sel i { outline: 2px solid #fff; outline-offset: 3px; }
+.shard-editor { border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 10px 12px; margin-bottom: 6px; background: rgba(255,255,255,0.02); }
+.shard-color { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.shard-color i { width: 10px; height: 10px; transform: rotate(45deg); display: inline-block; }
+.shard-color.on { border-color: var(--gold); color: var(--gold); }
+h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 6px; }

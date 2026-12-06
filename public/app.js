@@ -1897,32 +1897,7 @@ function buildCard(b) {
       <h4>Mods</h4>
       ${modGrid(b)}
 
-      ${
-        slots.shards
-          ? `<h4>Archon shards</h4>
-             <div class="shards">
-               ${b.shards
-                 .map(
-                   (s, i) => `<span class="shard${s.done ? ' done' : ''}">
-                     <i class="sw-${s.color.toLowerCase()}"></i>
-                     <label class="row"><input type="checkbox" ${s.done ? 'checked' : ''} data-change="build-shard-done" data-i="${i}" aria-label="Installed">${s.tau ? 'Tauforged ' : ''}${esc(s.color)}</label>
-                     <button class="small ghost danger" data-action="build-shard-remove" data-i="${i}" title="Remove">✕</button>
-                   </span>`,
-                 )
-                 .join('')}
-               ${
-                 b.shards.length < slots.shards
-                   ? `<form class="row" data-form="build-shard">
-                        <select name="color" aria-label="Shard color">${SHARDS.map((c) => `<option>${c}</option>`).join('')}</select>
-                        <label class="row small"><input type="checkbox" name="tau"> Tauforged</label>
-                        <button class="small">Add shard</button>
-                      </form>`
-                   : ''
-               }
-             </div>
-             ${b.shards.length ? '<div class="small muted" style="margin-top:4px">Tick a shard once it is installed.</div>' : ''}`
-          : ''
-      }
+      ${slots.shards ? shardRow(b, slots.shards) : ''}
 
       ${finishPanel(b, slots, forma)}
       <div class="row build-foot">
@@ -2554,17 +2529,64 @@ ACTIONS['build-arc-remove'] = (el) => {
   b.arcanes = b.arcanes.filter((a) => a.name !== el.dataset.name);
   buildSave(`Removed ${el.dataset.name}`, true);
 };
-FORMS['build-shard'] = (form, fd) => {
-  buildOf(form).shards.push({ color: String(fd.get('color')), tau: fd.get('tau') === 'on', done: false });
+// Archon shards as the game shows them: a row of diamond slots in the shard's colour (gold ring when
+// Tauforged, dim while only planned). Clicking a slot opens a small editor under the row.
+const shardSel = (b) => (ui.shardSel?.id === b.id ? ui.shardSel.i : null);
+function shardRow(b, max) {
+  const sel = shardSel(b);
+  const slot = (i) => {
+    const s = b.shards[i];
+    const cls = s ? `sw-${s.color.toLowerCase()}${s.tau ? ' tau' : ''}${s.done ? ' done' : ' planned'}` : 'empty';
+    const tip = s ? `${s.tau ? 'Tauforged ' : ''}${s.color}, ${s.done ? 'installed' : 'planned'}` : 'Empty slot: click to plan a shard';
+    return `<button class="shard-slot ${cls}${sel === i ? ' sel' : ''}" data-action="shard-pick" data-i="${i}" title="${esc(tip)}" aria-label="${esc(tip)}"><i></i></button>`;
+  };
+  // Filled slots first, then one empty slot to add to (the rest are shown but wait their turn).
+  const n = Math.min(max, b.shards.length + 1);
+  const slots = Array.from({ length: max }, (_, i) => (i < n ? slot(i) : '<span class="shard-slot locked"><i></i></span>')).join('');
+  const done = b.shards.filter((x) => x.done).length;
+  let editor = '';
+  if (sel != null && sel < n) {
+    const s = b.shards[sel];
+    editor = `<div class="shard-editor">
+      <div class="row">${SHARDS.map((c) => `<button class="shard-color${s?.color === c ? ' on' : ''}" data-action="shard-set" data-k="color" data-v="${c}"><i class="sw-${c.toLowerCase()}"></i>${c}</button>`).join('')}</div>
+      ${
+        s
+          ? `<div class="row" style="margin-top:8px">
+               <div class="seg">${[['0', 'Regular'], ['1', 'Tauforged']].map(([v, l]) => `<button class="small${String(Number(s.tau)) === v ? ' primary' : ''}" data-action="shard-set" data-k="tau" data-v="${v}">${l}</button>`).join('')}</div>
+               <div class="seg">${[['0', 'Planned'], ['1', 'Installed']].map(([v, l]) => `<button class="small${String(Number(s.done)) === v ? ' primary' : ''}" data-action="shard-set" data-k="done" data-v="${v}">${l}</button>`).join('')}</div>
+               <span class="spacer"></span>
+               <button class="small danger" data-action="shard-remove">Remove</button>
+             </div>`
+          : '<div class="small muted" style="margin-top:6px">Pick a colour to plan a shard in this slot.</div>'
+      }
+    </div>`;
+  }
+  return `<h4>Archon shards <span class="muted small">${b.shards.length} of ${max} planned${b.shards.length ? `, ${done} installed` : ''}</span></h4>
+    <div class="shard-row">${slots}</div>${editor}`;
+}
+ACTIONS['shard-pick'] = (el) => {
+  const b = buildOf(el);
+  const i = Number(el.dataset.i);
+  ui.shardSel = shardSel(b) === i ? null : { id: b.id, i };
+  render();
+};
+ACTIONS['shard-set'] = (el) => {
+  const b = buildOf(el);
+  const i = shardSel(b);
+  if (i == null) return;
+  const s = b.shards[i] ?? (b.shards[i] = { color: 'Crimson', tau: false, done: false });
+  const { k, v } = el.dataset;
+  if (k === 'color') s.color = v;
+  else s[k] = v === '1';
   buildSave();
 };
-CHANGES['build-shard-done'] = (el) => {
-  buildOf(el).shards[Number(el.dataset.i)].done = el.checked;
-  buildSave();
-};
-ACTIONS['build-shard-remove'] = (el) => {
+ACTIONS['shard-remove'] = (el) => {
+  const b = buildOf(el);
+  const i = shardSel(b);
+  if (i == null || !b.shards[i]) return;
   checkpoint();
-  buildOf(el).shards.splice(Number(el.dataset.i), 1);
+  b.shards.splice(i, 1);
+  ui.shardSel = null;
   buildSave('Shard removed', true);
 };
 CHANGES['build-cond'] = (el) => {
