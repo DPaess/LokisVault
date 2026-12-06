@@ -799,3 +799,16 @@ select option:checked { background: #2a3140; }
 .mt-tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; min-height: 0; }
 .mt-wish { font-size: 11px; padding: 1px 8px; }
 @media (max-width: 560px) { .mt-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } }
+/* Slim tables (Danilo, 2026-12-06): one column per question, details stacked small under the main number */
+table.slim td { vertical-align: middle; }
+table.slim .sub { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; font-weight: 400; }
+table.tight { table-layout: fixed; width: 100%; }
+table.tight col.c-num { width: 150px; } table.tight col.c-act { width: 300px; }
+table.slim .pad-l { padding-left: 24px; }
+.vtag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .05em; padding: 2px 7px; border-radius: 5px; color: #0b1a24; vertical-align: middle; margin-right: 4px; }
+.vtag.sell { background: #7fd49a; } .vtag.ducat { background: #e8c069; } .vtag.dissolve { background: #6fc3ff; } .vtag.hold { background: #8b93a1; }
+@media (max-width: 640px) {
+  table.tight col.c-num { width: 74px; } table.tight col.c-act { width: 120px; }
+  table.slim .pad-l { padding-left: 8px; }
+  table.slim .vtag { display: block; width: max-content; margin-bottom: 4px; }
+}

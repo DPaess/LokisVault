@@ -3636,12 +3636,9 @@ VIEWS.trade = () => {
   const spares = Object.keys(state.parts)
     .map((p) => ({ p, n: spareOf(need, p), price: priceOf(p), buy: priceEntry(p)?.buy ?? null, ducats: DATA.parts[p]?.ducats ?? 0, v: verdictFor(p) }))
     .filter((r) => r.n > 0);
-  const rows = spares.filter(
-    (r) =>
-      (!q || norm(r.p).includes(q) || partSets(r.p).some((s) => norm(s).includes(q))) &&
-      (!f.verdict || r.v.key === f.verdict) &&
-      (!f.type || partType(r.p) === f.type),
-  );
+  const pool = spares.filter((r) => (!q || norm(r.p).includes(q) || partSets(r.p).some((s) => norm(s).includes(q))) && (!f.type || partType(r.p) === f.type));
+  const rows = pool.filter((r) => !f.verdict || r.v.key === f.verdict);
+  const vN = countBy(pool, (r) => r.v.key);
   const order = { sell: 0, ducat: 1, hold: 2 };
   // Ascending comparisons per column; the header click picks the column and flips the direction.
   const sorters = {
@@ -3652,9 +3649,11 @@ VIEWS.trade = () => {
     ducats: (a, b) => a.ducats - b.ducats,
     ratio: (a, b) => (a.v.ratio ?? -1) - (b.v.ratio ?? -1),
     verdict: (a, b) => order[a.v.key] - order[b.v.key] || (b.price ?? 0) * b.n - (a.price ?? 0) * a.n,
+    value: (a, b) => (b.price ?? 0) * b.n - (a.price ?? 0) * a.n,
   };
-  const sign = f.dir === 'desc' ? -1 : 1;
-  rows.sort((a, b) => sign * (sorters[f.sort] ?? sorters.verdict)(a, b) || a.p.localeCompare(b.p));
+  // Sort picks a column and a direction that reads best for it (most plat first, names A to Z).
+  const desc = { price: true, buy: true, ducats: true, ratio: true, spare: true };
+  rows.sort((a, b) => (desc[f.sort] ? -1 : 1) * (sorters[f.sort] ?? sorters.verdict)(a, b) || a.p.localeCompare(b.p));
   const th = (key, label, cls = '') => sortHeader('trade', f, key, label, cls);
   const filtered = rows.length !== spares.length;
   const sellPile = rows.filter((r) => r.v.key === 'sell');
@@ -3675,29 +3674,27 @@ VIEWS.trade = () => {
     </div>
     ${
       spares.length
-        ? `<div class="toolbar">
+        ? `${catTabs('trade-filter', 'verdict', f.verdict ?? '', [['sell', 'Sell', vN.get('sell') ?? 0], ['ducat', 'Ducats', vN.get('ducat') ?? 0], ['hold', 'No price', vN.get('hold') ?? 0]].filter((x) => x[2]), pool.length)}
+           <div class="toolbar">
              ${searchSuggest(`<input class="grow" type="search" placeholder="Search spare parts or sets" value="${esc(f.q)}" data-input="trade-q" data-focus="trade-q" autocomplete="off">`, [...spares.map((r) => r.p), ...spares.flatMap((r) => partSets(r.p))], f.q)}
-             <select data-change="trade-filter" data-key="verdict" aria-label="Verdict">${opt('', 'Any verdict', f.verdict)}${opt('sell', 'Sell', f.verdict)}${opt('ducat', 'Ducats', f.verdict)}${opt('hold', 'Hold (no price)', f.verdict)}</select>
-             <select data-change="trade-filter" data-key="type" aria-label="Type">${opt('', 'All types', f.type)}${types.map((t) => opt(t, t, f.type)).join('')}</select>
-             <span class="muted small">${rows.length} of ${spares.length} shown</span>
+             <label class="field">Type<select data-change="trade-filter" data-key="type">${opt('', 'All', f.type)}${types.map((t) => opt(t, t, f.type)).join('')}</select></label>
+             ${sortField('trade-filter', 'sort', f.sort in sorters ? f.sort : 'verdict', [['verdict', 'What to do'], ['value', 'Plat of the pile'], ['price', 'Price'], ['ratio', 'Ducats per plat'], ['ducats', 'Ducats'], ['spare', 'Spare count'], ['part', 'Name']])}
+             <span class="muted small tb-count">${rows.length} of ${spares.length} parts</span>
            </div>`
         : ''
     }
     ${
       rows.length
-        ? `<div class="table-wrap"><table class="trade-table">
-            <thead><tr>${th('part', 'Part')}${th('spare', 'Spare', 'num')}${th('price', 'Price', 'num')}${th('buy', 'Instant sell', 'num')}${th('ducats', 'Ducats', 'num')}${th('ratio', 'D / p', 'num')}${th('verdict', 'Verdict')}<th></th></tr></thead>
+        ? `<div class="table-wrap"><table class="slim tight trade-table">
+            <colgroup><col><col class="c-num"><col class="c-num"><col class="c-act"></colgroup>
+            <thead><tr><th>Part</th><th class="num">Plat</th><th class="num">Ducats</th><th class="pad-l">What to do</th></tr></thead>
             <tbody>${pg.items
               .map(
                 (r) => `<tr>
-                  <td>${marketUrl(r.p) ? `<a href="${esc(marketUrl(r.p))}" target="_blank" rel="noopener">${esc(r.p)}</a>` : esc(r.p)}${priceEntry(r.p)?.stale ? ' <span class="badge" title="Last refresh failed, showing an older price">old</span>' : ''}</td>
-                  <td class="num">${r.n}</td>
-                  <td class="num">${fmtP(r.price)}</td>
-                  <td class="num">${fmtP(r.buy)}</td>
-                  <td class="num">${fmtD(r.ducats)}</td>
-                  <td class="num">${r.v.ratio == null ? '–' : fmtNum(r.v.ratio, 1)}</td>
-                  <td><span class="verdict ${r.v.key}">${r.v.label}</span></td>
-                  <td class="row-actions">${sellLink(r.p)}<button class="small" data-action="part-sold" data-part="${esc(r.p)}" title="Take one out of your inventory">${r.v.key === 'ducat' ? 'Traded' : 'Sold'}</button></td>
+                  <td>${marketUrl(r.p) ? `<a href="${esc(marketUrl(r.p))}" target="_blank" rel="noopener">${esc(r.p)}</a>` : esc(r.p)}${priceEntry(r.p)?.stale ? ' <span class="badge" title="Last refresh failed, showing an older price">old</span>' : ''}<span class="sub">${r.n} spare</span></td>
+                  <td class="num"><b>${fmtP(r.price)}</b><span class="sub">${r.buy != null ? `${fmtP(r.buy)} instant sell` : 'no buyers'}</span></td>
+                  <td class="num"><b>${fmtD(r.ducats)}</b><span class="sub">${r.v.ratio == null ? '–' : `${fmtNum(r.v.ratio, 1)} per plat`}</span></td>
+                  <td class="pad-l"><span class="vtag ${r.v.key}">${r.v.key === 'hold' ? 'NO PRICE' : r.v.label.toUpperCase()}</span> ${r.v.key === 'sell' ? sellLink(r.p) : ''}<button class="small" data-action="part-sold" data-part="${esc(r.p)}" title="Take one out of your inventory">${r.v.key === 'ducat' ? 'Traded' : 'Sold'}</button></td>
                 </tr>`,
               )
               .join('')}</tbody>
@@ -4072,6 +4069,7 @@ function arcSellPanel() {
   const f = (ui.arcsell ??= { verdict: '' });
   const all = arcSellRows();
   const rows = all.filter((r) => !f.verdict || r.verdict === f.verdict);
+  const vN = countBy(all, (r) => r.verdict);
   const pg = page('arcsell', rows, f);
   const opt = (v, l, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${l}</option>`;
   return `<div class="panel">
@@ -4079,24 +4077,21 @@ function arcSellPanel() {
     <p class="small muted">Your spare copies at their ranks, and your copy of an arcane no build uses. A rank between unranked and max is priced as its copies unranked (≈). When a max rank one sells for more than its copies, fuse them first. Set spares in the <a href="#arcanes">Arcanes</a> tab.</p>
     <label class="row" style="margin:8px 0">Dissolve for Vosfor when a copy sells for less than
       <input type="number" min="1" step="1" value="${dissolveBelow()}" data-change="dissolve-below" data-focus="dissolve-below-arc" style="width:70px"> plat</label>
+    ${all.length ? catTabs('arcsell-filter', 'verdict', f.verdict ?? '', [['sell', 'Sell', vN.get('sell') ?? 0], ['dissolve', 'Dissolve', vN.get('dissolve') ?? 0]], all.length) : ''}
     <div class="toolbar">
-      <label class="field">Verdict<select data-change="arcsell-filter" data-key="verdict">${opt('', 'Sell and dissolve', f.verdict)}${opt('sell', 'Sell', f.verdict)}${opt('dissolve', 'Dissolve', f.verdict)}</select></label>
-      <span class="muted small">${rows.length} of ${all.length} shown · sell ${fmtP(sum(rows.filter((r) => r.verdict === 'sell').map((r) => r.total)))} · dissolve ${fmtNum(sum(rows.filter((r) => r.verdict === 'dissolve').map((r) => r.n)))} copies</span>
+      <span class="muted small tb-count">sell ${fmtP(sum(rows.filter((r) => r.verdict === 'sell').map((r) => r.total)))} · dissolve ${fmtNum(sum(rows.filter((r) => r.verdict === 'dissolve').map((r) => r.n)))} copies</span>
     </div>
     ${
       rows.length
-        ? `<div class="table-wrap"><table>
-            <thead><tr><th>Arcane</th><th>What</th><th class="num">Copies</th><th class="num">Each</th><th class="num">Total</th><th>Verdict</th><th></th></tr></thead>
+        ? `<div class="table-wrap"><table class="slim tight">
+            <colgroup><col><col class="c-num"><col class="c-act"></colgroup>
+            <thead><tr><th>Arcane</th><th class="num">Plat</th><th class="pad-l">What to do</th></tr></thead>
             <tbody>${pg.items
               .map((r) => `<tr>
-                <td><div class="row" style="flex-wrap:nowrap">${arcFig(MODS.arcanes[r.name], 'arc-xs')}${r.slug ? `<a href="https://warframe.market/items/${esc(r.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name)}</div>
+                <td><div class="row" style="flex-wrap:nowrap">${arcFig(MODS.arcanes[r.name], 'arc-xs')}<span>${r.slug ? `<a href="https://warframe.market/items/${esc(r.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name)}<span class="sub">${r.kind === 'spare' ? `Spare R${r.rank}` : `Your R${r.rank} copy, in no build`}${r.n > 1 ? ` ×${fmtNum(r.n)}` : ''}</span></span></div>
                   ${r.fuse ? `<div class="small ok">Fuse ${r.fuse} max rank (${r.per} copies each) and sell for ${fmtP(r.fusePrice)} each</div>` : ''}</td>
-                <td class="small">${r.kind === 'spare' ? `Spare R${r.rank}` : `Your R${r.rank} copy, in no build`}</td>
-                <td class="num">${fmtNum(r.n)}</td>
-                <td class="num">${r.est && r.each != null ? '≈' : ''}${fmtP(r.each ?? r.buy)}</td>
-                <td class="num">${fmtP(r.total)}</td>
-                <td><span class="verdict ${r.verdict}">${r.verdict === 'sell' ? 'Sell' : 'Dissolve'}</span></td>
-                <td class="row-actions"><button class="small" data-action="arc-sold" data-name="${esc(r.name)}" data-kind="${r.kind}" data-rank="${r.rank}" title="Take one copy out of your arcanes">${r.verdict === 'sell' ? 'Sold 1' : 'Dissolved 1'}</button></td>
+                <td class="num"><b>${r.est && r.each != null ? '≈' : ''}${fmtP(r.each ?? r.buy)}</b><span class="sub">${r.n > 1 ? `${fmtP(r.total)} in all` : 'each'}</span></td>
+                <td class="pad-l"><span class="vtag ${r.verdict}">${r.verdict === 'sell' ? 'SELL' : 'DISSOLVE'}</span> <button class="small" data-action="arc-sold" data-name="${esc(r.name)}" data-kind="${r.kind}" data-rank="${r.rank}" title="Take one copy out of your arcanes">${r.verdict === 'sell' ? 'Sold 1' : 'Dissolved 1'}</button></td>
               </tr>`)
               .join('')}</tbody></table></div>${pg.more}`
         : `<div class="empty">${Object.keys(state.arcanes).length ? 'No spare arcanes, and your builds use every arcane you have.' : 'No arcanes yet. Add yours in the <a href="#arcanes">Arcanes</a> tab.'}</div>`
@@ -4146,9 +4141,9 @@ function modSellRows() {
 function modSellPanel() {
   const f = (ui.modsell ??= { min: 0, kind: '', verdict: '' });
   const all = modSellRows();
-  const rows = all
-    .filter((r) => (r.sell ?? r.buy ?? 0) >= f.min && (!f.kind || r.kind === f.kind) && (!f.verdict || r.verdict === f.verdict))
-    .sort((a, b) => (b.sell ?? b.buy ?? 0) - (a.sell ?? a.buy ?? 0) || a.name.localeCompare(b.name));
+  const pool = all.filter((r) => (r.sell ?? r.buy ?? 0) >= f.min && (!f.kind || r.kind === f.kind));
+  const vN = countBy(pool, (r) => r.verdict);
+  const rows = pool.filter((r) => !f.verdict || r.verdict === f.verdict).sort((a, b) => (b.sell ?? b.buy ?? 0) - (a.sell ?? a.buy ?? 0) || a.name.localeCompare(b.name));
   const pg = page('modsell', rows, f);
   const opt = (v, l, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${l}</option>`;
   const owned = Object.keys(state.mods).length + Object.keys(state.modSpares).length;
@@ -4163,27 +4158,24 @@ function modSellPanel() {
         ? '<div class="empty">No mod prices yet. They refresh once a day.</div>'
         : !owned
           ? '<div class="empty">No mods yet. Add yours in the <a href="#mods">Mods</a> tab.</div>'
-          : `<div class="toolbar">
+          : `${catTabs('modsell-filter', 'verdict', f.verdict ?? '', [['sell', 'Sell', vN.get('sell') ?? 0], ['dissolve', 'Dissolve', vN.get('dissolve') ?? 0]], pool.length)}
+             <div class="toolbar">
                <label class="field">Show<select data-change="modsell-filter" data-key="kind">${opt('', 'Spares and unused copies', f.kind)}${opt('spare', 'Only spares', f.kind)}${opt('copy', 'Only unused copies', f.kind)}</select></label>
-               <label class="field">Verdict<select data-change="modsell-filter" data-key="verdict">${opt('', 'Sell and dissolve', f.verdict)}${opt('sell', 'Sell', f.verdict)}${opt('dissolve', 'Dissolve', f.verdict)}</select></label>
                <label class="field">Price<select data-change="modsell-filter" data-key="min">${[0, 5, 10, 20, 50].map((v) => opt(v, v ? `${v}p and up` : 'Any', f.min)).join('')}</select></label>
-               <span class="muted small">${rows.length} of ${all.length} shown · sell ${fmtP(sum(rows.filter((r) => r.verdict === 'sell').map((r) => (r.sell ?? 0) * r.n)))} at the lowest sell prices · dissolve ${sum(rows.filter((r) => r.verdict === 'dissolve').map((r) => r.n)).toLocaleString('en')} copies</span>
+               <span class="muted small tb-count">sell ${fmtP(sum(rows.filter((r) => r.verdict === 'sell').map((r) => (r.sell ?? 0) * r.n)))} · dissolve ${sum(rows.filter((r) => r.verdict === 'dissolve').map((r) => r.n)).toLocaleString('en')} copies</span>
              </div>
              ${
                rows.length
-                 ? `<div class="table-wrap"><table>
-                     <thead><tr><th>Mod</th><th>What</th><th class="num">Price</th><th class="num">Instant sell</th><th class="num">Total</th><th>Verdict</th><th></th></tr></thead>
+                 ? `<div class="table-wrap"><table class="slim tight">
+                     <colgroup><col><col class="c-num"><col class="c-act"></colgroup>
+                     <thead><tr><th>Mod</th><th class="num">Plat</th><th class="pad-l">What to do</th></tr></thead>
                      <tbody>${pg.items
                        .map((r) => {
                          const p = MODPRICES[r.name];
                          return `<tr>
-                           <td><div class="row" style="flex-wrap:nowrap">${artImg(MODS.mods[r.name]?.i, 'thumb')}<a href="https://warframe.market/items/${esc(p.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>${p.stale ? ' <span class="badge" title="Last refresh failed, showing an older price">old</span>' : ''}</div></td>
-                           <td class="small">${esc(r.what)}${r.rank > 0 && !r.maxed ? ' <span class="muted">(priced unranked)</span>' : r.maxed ? ' <span class="muted">(maxed price)</span>' : ''}</td>
-                           <td class="num">${fmtP(r.sell)}</td>
-                           <td class="num">${fmtP(r.buy)}</td>
-                           <td class="num">${fmtP(r.sell == null ? null : r.sell * r.n)}</td>
-                           <td><span class="verdict ${r.verdict}">${r.verdict === 'sell' ? 'Sell' : 'Dissolve'}</span></td>
-                           <td class="row-actions"><button class="small" data-action="mod-sold" data-name="${esc(r.name)}" data-kind="${r.kind}" data-rank="${r.rank}" title="${r.kind === 'spare' ? 'Take one spare copy out' : 'Take this copy out of your mods'}">${r.verdict === 'sell' ? 'Sold' : 'Dissolved'}</button></td>
+                           <td><div class="row" style="flex-wrap:nowrap">${artImg(MODS.mods[r.name]?.i, 'thumb')}<span><a href="https://warframe.market/items/${esc(p.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>${p.stale ? ' <span class="badge" title="Last refresh failed, showing an older price">old</span>' : ''}<span class="sub">${esc(r.what)}${r.rank > 0 && !r.maxed ? ', priced unranked' : r.maxed ? ', maxed price' : ''}</span></span></div></td>
+                           <td class="num"><b>${fmtP(r.sell)}</b><span class="sub">${r.n > 1 && r.sell != null ? `×${r.n} = ${fmtP(r.sell * r.n)} · ` : ''}${r.buy != null ? `${fmtP(r.buy)} instant` : 'no buyers'}</span></td>
+                           <td class="pad-l"><span class="vtag ${r.verdict}">${r.verdict === 'sell' ? 'SELL' : 'DISSOLVE'}</span> <button class="small" data-action="mod-sold" data-name="${esc(r.name)}" data-kind="${r.kind}" data-rank="${r.rank}" title="${r.kind === 'spare' ? 'Take one spare copy out' : 'Take this copy out of your mods'}">${r.verdict === 'sell' ? 'Sold' : 'Dissolved'}</button></td>
                          </tr>`;
                        })
                        .join('')}</tbody>
