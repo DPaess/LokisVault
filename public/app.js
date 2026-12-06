@@ -739,7 +739,13 @@ function getChoice(part) {
   return c;
 }
 // The green tag on the best way to get a part says what to do in one word (Danilo, 2026-12-06).
-const GET_WORD = { own: 'Crack', part: 'Buy', relics: 'Relics', farm: 'Farm' };
+// Four words, Danilo's rules on 2026-12-06: Buy when buying the part is cheapest, Crack when relics
+// beat it and you own some that drop it (crack those first), and when you own none, Farm or Relics
+// for whichever is cheaper, farming the relics or buying them.
+const GET_WORD = { part: 'Buy', crack: 'Crack', farm: 'Farm', relics: 'Relics' };
+// Which line carries the tag, and its word.
+const getTag = (c) =>
+  !c.best ? null : c.best === 'part' ? { line: 'part', word: 'part' } : c.best === 'own' || c.own.n ? { line: 'own', word: 'crack' } : { line: c.best, word: c.best };
 function computeChoice(part, ctx) {
   const sure = relicSure();
   let miss = 1;
@@ -791,9 +797,10 @@ function getLines(part) {
   const relicUrl = (r) => (PRICES[`${r} Relic`]?.slug ? `https://warframe.market/items/${PRICES[`${r} Relic`].slug}` : null);
   const pc = `${Math.round(c.sure * 100)}%`;
   const out = [];
-  const mark = (k) => (c.best === k ? `<span class="best">${GET_WORD[k]}</span>` : '');
+  const tag = getTag(c);
+  const mark = (k) => (tag?.line === k ? `<span class="best">${GET_WORD[tag.word]}</span>` : '');
   if (c.own.n)
-    out.push(`<div class="get own">${mark('own')}You own <b>${c.own.n}</b> relic${c.own.n > 1 ? 's' : ''} that can drop it: <b>${fmtPct(c.own.chance * 100)}</b> chance from those alone.${c.best === 'own' ? ` That is past ${pc}, so just crack them.` : ' Crack them first.'}</div>`);
+    out.push(`<div class="get own">${mark('own')}You own <b>${c.own.n}</b> relic${c.own.n > 1 ? 's' : ''} that can drop it: <b>${fmtPct(c.own.chance * 100)}</b> chance from those alone.${c.best === 'own' ? ` That is past ${pc}, so just crack them.` : tag?.word === 'crack' ? ' Crack them first, then get the rest the cheapest way below.' : ' Buying the part is still cheaper than relics.'}</div>`);
   if (c.best === 'own') return out.join('');
   out.push(`<div class="get${c.best === 'part' ? ' is-best' : ''}">${mark('part')}<b>Buy the part:</b> ${c.partPrice != null ? `${link(marketUrl(part), fmtP(c.partPrice))} on warframe.market` : 'not listed on warframe.market'}</div>`);
   if (c.buy) {
@@ -916,7 +923,7 @@ VIEWS.wishlist = () => {
     <p class="small muted" style="margin:-4px 0 12px">Each missing part compares buying it, buying relics and farming relics, in plat: enough relics to get it with
       <select data-change="relic-sure" aria-label="Certainty">${[80, 90, 95].map((v) => `<option value="${v}"${Math.round(relicSure() * 100) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select>
       certainty, ${CRACK_MIN} min to open each, and your time at what your best farm earns (Market, Where to farm). Hover a line for its numbers.<br>
-      The green tag marks the best way: <span class="best-key">Buy</span> the part, buy <span class="best-key">Relics</span> and open them, <span class="best-key">Farm</span> the relics, or <span class="best-key">Crack</span> the relics you own.</p>
+      The green tag says what to do: <span class="best-key">Buy</span> the part, <span class="best-key">Crack</span> the relics you own (relics beat buying it), or when you own none, <span class="best-key">Farm</span> the relics or buy <span class="best-key">Relics</span>, whichever is cheaper.</p>
     ${
       state.wishlist.length
         ? `<div class="toolbar">
