@@ -700,6 +700,22 @@ const resolveSet = (text) => setIndex().get(norm(text).replace(/ set$/, '')) ?? 
 const relicSure = () => (state.settings.relicSure ?? 90) / 100;
 function buyChoice(part) {
   const sure = relicSure();
+  // Relics you own that hold the part are free cracks, each at its own refinement's chance. miss is
+  // the chance none of them gives it, so only the cracks still needed after them get bought.
+  let miss = 1;
+  let ownedN = 0;
+  for (const r of DATA.parts[part]?.relics ?? [])
+    for (const ref of REFS) {
+      const k = state.relics[r]?.[ref] ?? 0;
+      const q = (chanceIn(r, part, ref) ?? 0) / 100;
+      if (k && q) {
+        miss *= (1 - q) ** k;
+        ownedN += k;
+      }
+    }
+  const own = { n: ownedN, chance: 1 - miss };
+  const goal = (1 - sure) / miss; // the miss chance the bought relics still have to bring it down to
+  if (ownedN && goal >= 1) return { own, sure, best: null, partPrice: priceOf(part), verdict: 'own' };
   const options = (DATA.parts[part]?.relics ?? [])
     .map((r) => {
       const q = (chanceIn(r, part, 'intact') ?? 0) / 100;
@@ -712,7 +728,7 @@ function buyChoice(part) {
           return (w.chance.intact / 100) * (v >= dissolveBelow() ? v : 0);
         }),
       );
-      const n = q >= 1 ? 1 : Math.ceil(Math.log(1 - sure) / Math.log(1 - q));
+      const n = q >= 1 ? 1 : Math.max(1, Math.ceil(Math.log(goal) / Math.log(1 - q)));
       return { relic: r, q, each, rest, n, cost: n * Math.max(0, each - rest) };
     })
     .filter(Boolean)
@@ -720,17 +736,21 @@ function buyChoice(part) {
   const best = options[0];
   if (!best) return null;
   const partPrice = priceOf(part);
-  return { best, partPrice, sure, verdict: partPrice == null || best.cost <= partPrice ? 'relics' : 'part' };
+  return { own, best, partPrice, sure, verdict: partPrice == null || best.cost <= partPrice ? 'relics' : 'part' };
 }
 function buyLine(part) {
   const c = buyChoice(part);
   if (!c) return '';
+  const pc = `${Math.round(c.sure * 100)}%`;
+  const mine = c.own.n ? `your ${c.own.n} relic${c.own.n > 1 ? 's' : ''} that drop it give ${fmtPct(c.own.chance * 100)}` : '';
+  if (c.verdict === 'own')
+    return `<div class="buy-line">Buy nothing: ${mine}, past ${pc} <span class="verdict sell">Crack yours</span></div>`;
   const { best: b, partPrice } = c;
   const url = marketUrl(part);
   const rurl = PRICES[`${b.relic} Relic`]?.slug ? `https://warframe.market/items/${PRICES[`${b.relic} Relic`].slug}` : null;
   const link = (u, t) => (u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>` : t);
-  const tip = `${b.n} cracks give ${Math.round(c.sure * 100)}% certainty at ${fmtPct(b.q * 100)} each. Each crack costs ${fmtP(b.each)} minus about ${fmtP(b.rest, 1)} from selling the other rewards to buy orders.`;
-  return `<div class="buy-line" title="${esc(tip)}">Buy: ${partPrice != null ? `part ${link(url, fmtP(partPrice))}` : 'part not listed'} · or ${b.n} × ${link(rurl, `<b>${esc(b.relic)}</b>`)} at ${fmtP(b.each)} ≈ ${fmtP(b.cost)}
+  const tip = `${c.own.n ? `Your ${c.own.n} relics give ${fmtPct(c.own.chance * 100)} first, then ` : ''}${b.n} bought cracks reach ${pc} certainty at ${fmtPct(b.q * 100)} each. Each crack costs ${fmtP(b.each)} minus about ${fmtP(b.rest, 1)} from selling the other rewards to buy orders.`;
+  return `<div class="buy-line" title="${esc(tip)}">Buy: ${partPrice != null ? `part ${link(url, fmtP(partPrice))}` : 'part not listed'} · or ${c.own.n ? `${mine}, then ` : ''}${b.n}${c.own.n ? ' more' : ''} × ${link(rurl, `<b>${esc(b.relic)}</b>`)} at ${fmtP(b.each)} ≈ ${fmtP(b.cost)}
     <span class="verdict ${c.verdict === 'relics' ? 'sell' : 'hold'}">${c.verdict === 'relics' ? 'Buy relics' : 'Buy the part'}</span></div>`;
 }
 const chanceIn = (relic, part, ref) => DATA.relics[relic]?.rewards.find((w) => w.item === part)?.chance[ref] ?? null;
