@@ -1145,7 +1145,7 @@ function statsPanel(b) {
   // A row with a stat key filters the mod strip to the mods that change it, on click (again to clear).
   const on = ui.coll?.[b.id]?.stat;
   const row = (label, from, to, fmt, title = '', key = '') =>
-    `<div class="st-row${key ? ' st-pick' : ''}${key && key === on ? ' on' : ''}"${key ? ` role="button" tabindex="0" data-action="coll-stat" data-stat="${key}" data-label="${esc(label)}"` : ''} title="${esc(`Base ${fmt(from)}${title ? `. ${title}` : ''}${key ? '. Click to show the mods that change it' : ''}`)}"><span>${label}</span><b class="${to > from + 1e-9 ? 'ok' : to < from - 1e-9 ? 'miss' : ''}">${fmt(to)}</b></div>`;
+    `<div class="st-row${key ? ' st-pick' : ''}${key && key === on ? ' on' : ''}"${key ? ` role="button" tabindex="0" data-action="coll-stat" data-stat="${key}"` : ''} title="${esc(`Base ${fmt(from)}${title ? `. ${title}` : ''}${key ? '. Click to show the mods that change it' : ''}`)}"><span>${label}</span><b class="${to > from + 1e-9 ? 'ok' : to < from - 1e-9 ? 'miss' : ''}">${fmt(to)}</b></div>`;
   const group = (label) => `<div class="st-group">${label}</div>`;
   const pctFmt = (v) => `${fmtNum(v, 1)}%`;
   let rows;
@@ -1578,6 +1578,19 @@ const STAT_WORDS = {
   dmg: /^[+-]?\d+(\.\d+)?% (base )?damage\b/i, cc: /critical chance/i, cm: /critical (damage|multiplier)/i, sc: /status chance/i,
   ms: /multishot/i, fr: /fire rate|attack speed/i, mag: /magazine/i, rl: /reload/i,
 };
+// The stats the strip can filter on, per item kind, in the stats panel's order.
+function statChoices(b) {
+  const it = MODS.items[b.item];
+  if (it.c === 'Warframe')
+    return [['hp', 'Health'], ['sh', 'Shield'], ['ar', 'Armor'], ['en', 'Energy'], ['spd', 'Sprint Speed'], ['dur', 'Duration'], ['eff', 'Efficiency'], ['rng', 'Range'], ['str', 'Strength']];
+  return [
+    ['dmg', 'Damage'],
+    ...DAMAGE_TYPES.filter((t) => !['void', 'tau', 'true'].includes(t)).map((t) => [t, capWord(t)]),
+    ['cc', 'Critical chance'], ['cm', 'Critical multiplier'], ['sc', 'Status chance'], ['ms', 'Multishot'],
+    ['fr', it.c === 'Melee' ? 'Attack speed' : 'Fire rate'],
+    ...(it.s?.mag ? [['mag', 'Magazine'], ['rl', 'Reload']] : []),
+  ];
+}
 // Does a mod change this stat? Combined elements (Corrosive...) count the two elements that make them.
 function modHasStat(n, key) {
   const info = MODS.mods[n];
@@ -1608,7 +1621,7 @@ function modStrip(b) {
       <div class="seg">${[[false, 'My mods'], [true, 'All mods']]
         .map(([v, l]) => `<button type="button" class="small${f.all === v ? ' primary' : ''}" data-action="coll-all" data-all="${v ? 1 : ''}">${l}</button>`)
         .join('')}</div>
-      ${f.stat ? `<button type="button" class="small primary" data-action="coll-stat" data-stat="${esc(f.stat)}" title="Show every mod again">${esc(f.statLabel ?? f.stat)} ✕</button>` : ''}
+      <label class="field">Stat<select data-change="coll-stat" aria-label="Show only mods that change this stat">${[['', 'Any'], ...statChoices(b)].map(([v, l]) => `<option value="${v}"${(f.stat ?? '') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       <label class="field">Sort<select data-change="coll-sort">${Object.entries(COLL_SORTS).map(([v, l]) => `<option value="${v}"${f.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     </div>
     ${
@@ -1618,7 +1631,7 @@ function modStrip(b) {
             .join('')}</div>`
         : `<div class="empty small">${q || f.stat ? 'No mod matches.' : f.all ? 'Every mod that fits is already in the build.' : 'None of your mods fit here yet. Switch to All mods to plan with ones you do not have.'}</div>`
     }
-    <div class="small muted">${names.length > LIMIT ? `${LIMIT} of ${names.length} shown, search to narrow. ` : ''}Drag a mod onto a slot, or double click it to fill the selected slot (else the first free one). Double click a slotted mod, use its ✕ or drag it down here to take it out. Click a stat on the left to see only the mods that change it.</div>
+    <div class="small muted">${names.length > LIMIT ? `${LIMIT} of ${names.length} shown, search to narrow. ` : ''}Drag a mod onto a slot, or double click it to fill the selected slot (else the first free one). Double click a slotted mod, use its ✕ or drag it down here to take it out. Pick a Stat, or click one on the left, to see only the mods that change it.</div>
   </div>`;
 }
 
@@ -2133,11 +2146,15 @@ CHANGES['coll-sort'] = (el) => {
   collOf(el).sort = el.value;
   render();
 };
+// Clicking a stat in the panel sets the strip's Stat filter (again to clear it), the select sets it directly.
 ACTIONS['coll-stat'] = (el) => {
   const f = ((ui.coll ??= {})[buildOf(el).id] ??= { q: '', sort: 'rank', all: false });
-  const same = f.stat === el.dataset.stat;
-  f.stat = same ? '' : el.dataset.stat;
-  f.statLabel = same ? '' : el.dataset.label;
+  f.stat = f.stat === el.dataset.stat ? '' : el.dataset.stat;
+  render();
+};
+CHANGES['coll-stat'] = (el) => {
+  const f = ((ui.coll ??= {})[buildOf(el).id] ??= { q: '', sort: 'rank', all: false });
+  f.stat = el.value;
   render();
 };
 ACTIONS['coll-all'] = (el) => {
