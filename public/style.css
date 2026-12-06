@@ -512,3 +512,12 @@ details.note > summary { cursor: pointer; }
 .danger-zone[open] { border-color: rgba(220, 80, 80, 0.4); }
 .shot-steps { margin: 4px 0 8px; padding-left: 20px; line-height: 1.55; }
 .shot-steps li { margin-bottom: 2px; }
+/* Market: Where to farm */
+.farm-table td { vertical-align: top; }
+.aims { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.aim { font-size: 12px; padding: 2px 7px; border-radius: 10px; border: 1px solid var(--line, #2a3140); white-space: nowrap; }
+.aim.plat { border-color: rgba(217, 181, 106, 0.5); }
+.aim.wish { border-color: rgba(120, 200, 140, 0.5); }
+.aim.build { border-color: rgba(110, 170, 255, 0.5); }
+.aim.res { border-color: rgba(200, 140, 255, 0.45); }
+@media (max-width: 640px) { .aim { white-space: normal; } }

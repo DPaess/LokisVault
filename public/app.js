@@ -2933,10 +2933,10 @@ function spareSets(need) {
 
 VIEWS.trade = () => {
   if (ui.tradeSec === 'farm') {
-    return `${head('Market: sell, ducats, dissolve or farm', 'What is worth farming to sell, ranked by warframe.market prices: the missions whose relics are worth the most, and the mods and arcanes that drop with the best plat per try.')}
+    return `${head('Market: sell, ducats, dissolve or farm', 'Where to farm, ranked by the plat per hour its rewards sell for on warframe.market and by what else it gives you: wishlist relics, mods your builds need, resources you are short of. Each place says what to aim for.')}
       ${pricePanel()}
       ${tradeSwitch('farm')}
-      ${farmMissionsPanel()}
+      ${farmSpotsPanel()}
       ${MODS ? farmDropsPanel() : ''}`;
   }
   if (ui.tradeSec === 'arcanes' && MODS) {
@@ -3076,60 +3076,170 @@ ACTIONS['trade-section'] = (el) => {
 // A relic is worth whichever is more: selling it sealed (intact, see below) or opening it intact
 // and selling the expected part. A mission is worth the sum over its reward table of the chance per
 // reward times that value (farm.json e, rotations A A B C for endless missions).
+const sealedValue = (name) => {
+  const e = priceEntry(name);
+  return Math.max(e?.buy ?? 0, (e?.sellers ?? 0) >= 3 ? e?.sell ?? 0 : 0);
+};
 const relicValue = (name) => {
   const r = name.replace(/ Relic$/, '');
   if (!DATA.relics[r]) return { plat: 0, how: '' };
   // Few players sell relics, and one seller asking 120p for a relic others buy at 8p is not a price.
   // Sealed relics count at the best buy order, or the lowest sell when at least three players sell.
-  const e = priceEntry(name);
-  const sealed = Math.max(e?.buy ?? 0, (e?.sellers ?? 0) >= 3 ? e?.sell ?? 0 : 0);
+  const sealed = sealedValue(name);
   const open = relicEV(r, 'intact').plat;
   return sealed >= open ? { plat: sealed, how: 'sell sealed' } : { plat: open, how: 'open intact' };
 };
-function farmMissionRows() {
-  if (!FARM) return [];
-  const value = new Map();
-  const val = (n) => (value.has(n) ? value.get(n) : value.set(n, relicValue(n)).get(n));
-  const rows = [];
-  for (const m of Object.values(FARM.missions)) {
-    let plat = 0;
-    let best = null;
-    for (const w of m.rewards) {
-      if (!/ Relic$/.test(w.i)) continue;
-      const v = val(w.i);
-      plat += w.e * v.plat;
-      if (!best || v.plat > best.plat) best = { name: w.i, ...v };
-    }
-    if (plat > 0) rows.push({ m, plat, best });
-  }
-  return rows.sort((a, b) => b.plat - a.plat);
+// Minutes one reward takes, by mission type: estimates (no feed has them), Danilo agreed on
+// 2026-12-06. A bounty is a whole run with its four stage rewards, endless types are one rotation.
+const MISSION_MINUTES = {
+  Capture: 2, Excavation: 2.5, Interception: 3, Disruption: 3, Rescue: 3,
+  Defense: 4, Exterminate: 4, Spy: 4, Sabotage: 4, 'Void Flood': 4, Alchemy: 4, Ascension: 4, Arena: 4, Pursuit: 4, Rush: 4,
+  Survival: 5, 'Mobile Defense': 5, 'Void Cascade': 5, 'Void Armageddon': 5, Hijack: 5, Assassination: 5, Defection: 5,
+  'Infested Salvage': 5, 'Shrine Defense': 5, "Follie's Hunt": 5,
+  'Profit-Taker': 6, 'Isolation Vault': 8, Bounty: 10, Skirmish: 12,
+};
+const minutesFor = (m) => MISSION_MINUTES[missionKind(m)] ?? MISSION_MINUTES[m.type] ?? 5;
+
+// What one item from a reward table sells for: mods and arcanes unranked, relics at relicValue.
+// Under the dissolve threshold an item is not worth a trade (the Market says Dissolve), so it counts 0.
+function rewardPlat(name) {
+  const p = MODPRICES[name] ?? ARCPRICES[name];
+  const v = / Relic$/.test(name) ? relicValue(name).plat : p?.r0?.sell ?? p?.r0?.sellMed ?? 0;
+  return v >= dissolveBelow() ? v : 0;
 }
-function farmMissionsPanel() {
-  const f = (ui.farmplat ??= { q: '', type: '' });
-  const all = farmMissionRows();
+
+// Every farmable place (and live fissure), scored on plat per hour (up to 100 points, the best place
+// gets 100) and on what else it is good for (up to 50 points each, the best place for that gets 50):
+// wishlist relics or a fissure crack for a missing part, mods and arcanes your builds still need,
+// resources you are short of. Criteria agreed with Danilo on 2026-12-06.
+function farmSpots() {
+  if (!FARM) return [];
+  const partNeed = needs();
+  const resNeed = resourceNeeds();
+  const shortRes = new Set(FARM.resources.filter((r) => shortOf(resNeed, r) > 0));
+  const bn = MODS ? buildNeeds() : { mods: new Map() };
+  const needMods = new Set([...bn.mods.keys()].filter((n) => modRank(n) == null));
+  const needArcs = new Set([...arcaneNeeds()].filter(([n, e]) => (state.arcanes[n] ?? 0) < e.copies).map(([n]) => n));
+  const now = Date.now();
+  const entries = [
+    ...FARM.missions.map((m) => ({ m, fissure: null })),
+    ...(fissures.list ?? []).filter((x) => x.expiry > now).map((x) => ({ m: fissureMission(x), fissure: x })),
+  ];
+  const rows = entries.map(({ m, fissure }) => {
+    const min = minutesFor(m);
+    const ground = isStarNode(m) && !m.storm;
+    const steel = fissure ? fissure.hard : true;
+    const bonus = ground ? m.bonus + (steel ? 100 : 0) : 0;
+    // Plat: every reward that sells, price times chance per reward.
+    const sells = m.rewards
+      .map((x) => ({ ...x, price: rewardPlat(x.i) }))
+      .filter((x) => x.price > 0)
+      .map((x) => ({ ...x, plat: x.e * x.price }))
+      .sort((a, b) => b.plat - a.plat);
+    let platPer = sum(sells.map((x) => x.plat));
+    // A fissure crack uses up one of your relics: it only adds what opening beats selling it sealed.
+    let crackPlat = null;
+    if (fissure) {
+      const mine = Object.keys(state.relics).filter((n) => DATA.relics[n] && (fissure.tier === 'Omnia' || DATA.relics[n].era === fissure.tier));
+      const best = mine
+        .map((n) => ({ relic: n, gain: relicEV(n, bestRef(n)).plat - (bestRef(n) === 'intact' ? sealedValue(`${n} Relic`) : 0) }))
+        .sort((a, b) => b.gain - a.gain)[0];
+      if (best && best.gain > 0) {
+        crackPlat = best;
+        platPer += best.gain;
+      }
+    }
+    // Usefulness signals, each in its own unit, scaled further down.
+    const wishRelics = m.rewards
+      .filter((x) => DATA.relics[x.i.replace(/ Relic$/, '')])
+      .map((x) => {
+        const relic = x.i.replace(/ Relic$/, '');
+        const part = DATA.relics[relic].rewards.filter((w) => missingOf(partNeed, w.item) > 0).sort((a, b) => b.chance.intact - a.chance.intact)[0];
+        return { ...x, relic, part: part?.item, value: x.e * wantedChance(relic, 'intact', partNeed) };
+      })
+      .filter((x) => x.value > 0)
+      .sort((a, b) => b.value - a.value);
+    const crack = fissure ? bestCrack(fissure.tier, partNeed) : null;
+    const forBuilds = m.rewards.filter((x) => needMods.has(x.i) || needArcs.has(x.i)).sort((a, b) => b.e - a.e);
+    const here = ground ? (FARM.planets[m.planet] ?? []).filter((r) => shortRes.has(r)) : [];
+    const resRewards = m.rewards.filter((x) => shortRes.has(x.i));
+    return {
+      m, fissure, min, sells, crackPlat, wishRelics, crack, forBuilds, here, resRewards, platPer,
+      platHour: (platPer * 60) / min,
+      wish: (sum(wishRelics.map((x) => x.value)) + (crack?.chance ?? 0)) / min,
+      builds: sum(forBuilds.map((x) => x.e)) / min,
+      res: (here.length * (1 + bonus / 100) + sum(resRewards.map((x) => Math.min(1, x.e / Math.max(1, shortOf(resNeed, x.i)))))) / min,
+    };
+  });
+  const top = (k) => Math.max(0, ...rows.map((r) => r[k]));
+  const tops = { platHour: top('platHour'), wish: top('wish'), builds: top('builds'), res: top('res') };
+  const pts = (v, max, full) => (max ? Math.round((v / max) * full) : 0);
+  for (const r of rows) {
+    r.pts = { plat: pts(r.platHour, tops.platHour, 100), wish: pts(r.wish, tops.wish, 50), builds: pts(r.builds, tops.builds, 50), res: pts(r.res, tops.res, 50) };
+    r.score = r.pts.plat + r.pts.wish + r.pts.builds + r.pts.res;
+  }
+  return rows;
+}
+
+function farmSpotsPanel() {
+  const f = (ui.farmplat ??= { q: '', type: '', sort: 'score', fiss: '' });
+  if (!fissures.list && !fissures.busy && !fissures.error) loadFissures();
+  const all = farmSpots();
   const q = norm(f.q);
-  const rows = all.filter((r) => (!q || norm(`${r.m.node} ${r.m.planet} ${r.best?.name ?? ''}`).includes(q)) && (!f.type || r.m.type === f.type));
-  const types = [...new Set(all.map((r) => r.m.type))].sort();
+  const rows = all
+    .filter(
+      (r) =>
+        (f.sort === 'plat' ? r.pts.plat > 0 : r.score > 0) &&
+        (!f.type || missionKind(r.m) === f.type) &&
+        (f.fiss === '' || (f.fiss === 'only' ? r.fissure : !r.fissure)) &&
+        (!q || norm(`${r.m.node} ${r.m.planet} ${r.m.type} ${r.sells.map((x) => x.i).join(' ')}`).includes(q)),
+    )
+    .sort((a, b) => (f.sort === 'plat' ? b.platHour - a.platHour : b.score - a.score) || a.m.node.localeCompare(b.m.node));
+  const kinds = [...new Set(all.map((r) => missionKind(r.m)))].sort();
   const pg = page('farmplat', rows, f);
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
+  const pct = (e) => fmtPct(e * 100);
+  const aim = (r) => {
+    const out = [];
+    for (const x of r.sells.slice(0, 3)) out.push(`<span class="aim plat"><b>${esc(x.i)}</b> ${fmtP(x.price)} · ${pct(x.e)}${x.r ? ` (rot. ${x.r})` : ''}</span>`);
+    if (r.crackPlat) out.push(`<span class="aim plat">Crack <b>${esc(r.crackPlat.relic)}</b> +${fmtP(r.crackPlat.gain, 1)}</span>`);
+    for (const x of r.wishRelics.slice(0, 2)) out.push(`<span class="aim wish">Wishlist: <b>${esc(x.relic)}</b>${x.part ? ` for ${esc(x.part)}` : ''}</span>`);
+    if (r.crack) out.push(`<span class="aim wish">Crack <b>${esc(r.crack.relic)}</b> for your wishlist, ${fmtPct(r.crack.chance)}</span>`);
+    for (const x of r.forBuilds.slice(0, 2)) out.push(`<span class="aim build">Your build: <b>${esc(x.i)}</b> ${pct(x.e)}</span>`);
+    const res = [...new Set([...r.here, ...r.resRewards.map((x) => x.i)])];
+    if (res.length) out.push(`<span class="aim res">Short: ${res.slice(0, 3).map(esc).join(', ')}</span>`);
+    return out.join('');
+  };
+  const ptsLine = (r) =>
+    [['Plat', r.pts.plat], ['Wishlist', r.pts.wish], ['Builds', r.pts.builds], ['Resources', r.pts.res]]
+      .filter(([, v]) => v > 0)
+      .map(([l, v]) => `${l} ${v}`)
+      .join(' + ');
   return `<div class="panel">
-    <h3>Missions worth the most plat</h3>
-    <p class="small muted">Plat you can expect per mission reward from the relics it drops. Each relic counts at what it sells for sealed (best buy order, or lowest sell when three or more players sell it) or what opening it intact is worth on average, whichever is more. Endless missions count rotations A, A, B, C. Vaulted relics do not drop, so they are not here.</p>
+    <h3>Where to farm</h3>
+    <details class="note small"><summary><b>How places are scored</b></summary>
+      <p><b>Plat, up to 100 points:</b> plat per hour = each reward's price × its chance per reward, added up, × 60 ÷ minutes per reward. Mods and arcanes count unranked, a relic at the more of opening it intact or selling it sealed. Anything under your dissolve threshold (${dissolveBelow()}p, set in the Mods section) is not worth a trade and counts 0. The best place gets 100.</p>
+      <p><b>Also useful, up to 50 points each</b>, per minute and against the best place: relics with a part your wishlist is missing (and, in a fissure, cracking one of yours), mods and arcanes your builds need and you do not have, resources you are short of.</p>
+      <p><b>Minutes per reward</b> are estimates: Capture 2, Excavation 2.5, Interception, Disruption and Rescue 3, Defense, Exterminate, Spy and Sabotage 4, Survival and Mobile Defense 5 (one rotation), a bounty run 10, Railjack 12, others 5. Endless missions count rotations A, A, B, C, bounties the four stage rewards over the three rotations. A fissure crack only adds the plat opening your relic beats selling it sealed. Only what drops today counts, and drops from killing a given enemy are not here.</p>
+    </details>
     <div class="toolbar">
-      <input type="search" placeholder="Search node, planet or relic" value="${esc(f.q)}" data-input="farmplat-q" data-focus="farmplat-q" aria-label="Search missions">
-      <label class="field">Mission<select data-change="farmplat-type">${opt('', 'All', f.type)}${types.map((t) => opt(t, t, f.type)).join('')}</select></label>
-      <span class="muted small">${rows.length} missions</span>
+      <input type="search" placeholder="Search place or item" value="${esc(f.q)}" data-input="farmplat-q" data-focus="farmplat-q" aria-label="Search places">
+      <label class="field">Rank by<select data-change="farmplat" data-key="sort">${opt('score', 'Plat and usefulness', f.sort)}${opt('plat', 'Plat per hour only', f.sort)}</select></label>
+      <label class="field">Mission<select data-change="farmplat" data-key="type">${opt('', 'All', f.type)}${kinds.map((t) => opt(t, t, f.type)).join('')}</select></label>
+      <label class="field">Fissures<select data-change="farmplat" data-key="fiss">${opt('', 'With fissures', f.fiss)}${opt('only', 'Only fissures', f.fiss)}${opt('none', 'No fissures', f.fiss)}</select></label>
+      <span class="muted small">${rows.length} places${fissures.busy ? ' · reading fissures…' : ''}</span>
     </div>
     ${
       rows.length
-        ? `<div class="table-wrap"><table>
-            <thead><tr><th>Mission</th><th>Type</th><th class="num">Plat per reward</th><th>Best relic</th></tr></thead>
+        ? `<div class="table-wrap"><table class="farm-table">
+            <thead><tr><th>Where</th><th class="num">Plat / hour</th><th>Aim for</th><th class="num">Score</th></tr></thead>
             <tbody>${pg.items
               .map((r) => `<tr>
-                <td><b>${esc(r.m.node)}</b> <span class="muted small">${esc(r.m.planet)}</span></td>
-                <td>${esc(r.m.type)}</td>
-                <td class="num"><b>${fmtP(r.plat, 1)}</b></td>
-                <td>${r.best ? `${esc(r.best.name)} <span class="muted small">${fmtP(r.best.plat, 1)}, ${r.best.how}</span>` : '–'}</td>
+                <td><b>${esc(r.m.node)}</b> <span class="muted small">${esc(r.m.planet)}</span><br><span class="small">${esc(missionKind(r.m) === r.m.type ? r.m.type : r.m.type.replace(/^Level /, 'Lv '))}</span>
+                  ${r.fissure ? `<br><span class="badge void">${esc(r.fissure.tier)} fissure${r.fissure.hard ? ', Steel Path' : r.fissure.storm ? ', Void Storm' : ''}</span>` : ''}</td>
+                <td class="num"><b>${fmtP(r.platHour)}</b><div class="small muted">${fmtP(r.platPer, 1)} per reward<br>~${r.min} min each</div></td>
+                <td><div class="aims">${aim(r) || '<span class="muted small">Nothing that sells</span>'}</div></td>
+                <td class="num"><b>${r.score}</b><div class="small muted">${ptsLine(r)}</div></td>
               </tr>`)
               .join('')}</tbody></table></div>${pg.more}`
         : `<div class="empty">No farm data or prices loaded.</div>`
@@ -3140,8 +3250,8 @@ INPUTS['farmplat-q'] = (el) => {
   ui.farmplat.q = el.value;
   render();
 };
-CHANGES['farmplat-type'] = (el) => {
-  ui.farmplat.type = el.value;
+CHANGES['farmplat'] = (el) => {
+  ui.farmplat[el.dataset.key] = el.value;
   render();
 };
 
@@ -3167,7 +3277,8 @@ function farmDropRows() {
   return rows;
 }
 function farmDropsPanel() {
-  const f = (ui.farmdrop ??= { q: '', kind: '', sort: 'per100', min: 10, how: 'drop' });
+  // Drops now live in Where to farm (per place and per hour). This keeps what is bought with standing.
+  const f = (ui.farmdrop ??= { q: '', kind: '', sort: 'price', min: 10, how: 'shop' });
   const q = norm(f.q);
   const shop = f.how === 'shop';
   const rows = farmDropRows()
@@ -3176,13 +3287,12 @@ function farmDropsPanel() {
   const pg = page('farmdrop', rows, f);
   const opt = (v, l, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(l)}</option>`;
   return `<div class="panel" style="margin-top:14px">
-    <h3>Mods and arcanes worth farming</h3>
+    <h3>Buy with standing and sell</h3>
     <p class="small muted">${
       shop
         ? 'Mods and arcanes a syndicate, Conclave or Cephalon Simaris sells for standing, at their unranked price. Standing you would spend anyway can turn into plat this way.'
         : 'Unranked price (lowest sell order from a player online or in game) and the best place each one drops. Plat per 100 tries is price × chance, a try being one kill, one container or one reward, depending on the source. Rare items can take a while to sell.'
     }</p>
-    <div class="seg" style="margin:0 0 10px">${[['drop', 'Drops'], ['shop', 'Bought with standing']].map(([v, l]) => `<button class="${f.how === v ? 'primary' : ''}" data-action="farmdrop-how" data-how="${v}">${l}</button>`).join('')}</div>
     <div class="toolbar">
       <input type="search" placeholder="Search item or source" value="${esc(f.q)}" data-input="farmdrop-q" data-focus="farmdrop-q" aria-label="Search drops">
       <label class="field">Kind<select data-change="farmdrop" data-key="kind">${opt('', 'Mods and arcanes', f.kind)}${opt('Mod', 'Mods', f.kind)}${opt('Arcane', 'Arcanes', f.kind)}</select></label>
