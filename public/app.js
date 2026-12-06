@@ -2543,17 +2543,14 @@ function buildSave(msg, undoable = false) {
   render();
 }
 
-// Switching tabs keeps the card as it was (Danilo, 2026-12-06): with the shown build open, the build
-// you switch to opens too, and closed stays closed.
+// Clicking a build's tab opens it (Danilo, 2026-12-06), in place of the one shown before.
 ACTIONS['build-tab'] = (el) => {
   const tabs = (ui.buildTab ??= {});
   const open = (ui.buildOpen ??= new Set());
   const item = el.dataset.item;
   const shown = tabs[item] ?? state.builds.find((b) => b.item === item)?.id;
-  if (shown && open.has(shown)) {
-    open.delete(shown);
-    open.add(el.dataset.id);
-  }
+  if (shown) open.delete(shown);
+  open.add(el.dataset.id);
   tabs[item] = el.dataset.id;
   if (ui.buildSel && ui.buildSel.id === shown) ui.buildSel = null;
   render();
