@@ -521,3 +521,5 @@ details.note > summary { cursor: pointer; }
 .aim.build { border-color: rgba(110, 170, 255, 0.5); }
 .aim.res { border-color: rgba(200, 140, 255, 0.45); }
 @media (max-width: 640px) { .aim { white-space: normal; } }
+.buy-line { margin-top: 2px; }
+.buy-line .verdict { margin-left: 6px; font-size: 11px; }

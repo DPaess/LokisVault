@@ -132,7 +132,7 @@ Vanilla JS ES module, no framework, no build step. Hash routing on the tabs alre
                forma: 1,                                           // Forma applied so far
                potato: ""|"need"|"done" }],                       // Reactor or Catalyst
   wallet:   { endo: 50000, credits: 0 },
-  settings: { ducatRatio: 10, cards: "compact", dissolveBelow: 5 },   // ducats per plat threshold, mod card style (absent: full), dissolve mods under this many plat
+  settings: { ducatRatio: 10, cards: "compact", dissolveBelow: 5, relicSure: 95 },   // relicSure 80 or 95 (absent: 90)   // ducats per plat threshold, mod card style (absent: full), dissolve mods under this many plat
   savedAt: 1761350000000                     // ms, bumped by save(), newest copy wins in sync
 }
 ```
@@ -154,6 +154,7 @@ Derived "need" for a part = sum over wishlist sets of `part.count`. "Missing" = 
 4. **Wishlist**: input with `list="dl-sets"`, Add. One card per set: completion bar, set market price, each part as a `.part-line` with have/need and, when missing, where to get it:
    * "In your relics:" owned relics that contain it with counts and chance for the owned refinement.
    * "Farm:" relics that contain it and are `farmable`, sorted by chance.
+   * **Buy the part or relics** (Danilo's rule on 2026-12-06, `buyChoice`): for each relic holding the part, n = ln(1 − sure) / ln(1 − q) cracks give it with `settings.relicSure` certainty (80, 90 default, 95, picked on the Wishlist), at the relic's lowest sell (intact) minus the other rewards sold to buy orders (under the dissolve threshold they count 0). The cheapest relic's n × that cost against the part's price says Buy relics or Buy the part, with links to both. Checked on 2026-12-06: at 80% or more, relics never won for any part (parts are cheap and buy orders are low), so the line mostly confirms buying the part.
    * if every relic is vaulted: "Vaulted. Buy on warframe.market for ~Xp" (link to `https://warframe.market/items/<slug>` when the slug is known) and mention Prime Resurgence.
    Mark set as built: removes it from the wishlist and uses up its parts and resources, with no confirmation dialog (an Undo toast instead, since a blocked dialog made the button look dead for Danilo on 2026-11-15). It does not touch mastery. Every other confirmation goes through `ask()`, which notices a dialog the browser blocked (Cancel in under 40 ms) and says so in a toast.
 5. **Mastery**: summary bar (mastered points / total, items). Filters: search, category, prime or non prime, status (default: not mastered). Table with checkbox, name, category, type, xp, MR requirement, badge for prime vaulted. For an unmastered prime that is not in the wishlist, an "Add to wishlist" button. Bulk actions: "Mark all shown as mastered" and "Unmark all shown", both with `confirm()`. This bulk action is how Danilo will do the first fill quickly.

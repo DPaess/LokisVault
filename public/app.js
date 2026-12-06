@@ -141,6 +141,7 @@ function sanitize(raw) {
   const below = Number(raw.settings?.dissolveBelow);
   if (below > 0) s.settings.dissolveBelow = below; // mods priced under this many plat: dissolve
   if (raw.settings?.cards === 'compact') s.settings.cards = 'compact'; // mod cards: full (default) or compact
+  if ([80, 95].includes(Number(raw.settings?.relicSure))) s.settings.relicSure = Number(raw.settings.relicSure); // buy part or relics, 90 when absent
   s.savedAt = Number(raw.savedAt) > 0 ? Number(raw.savedAt) : 0;
   return s;
 }
@@ -691,6 +692,47 @@ ACTIONS['parts-remove-shown'] = () => {
 const setIndex = () => (setIndex.map ??= new Map(Object.keys(DATA.sets).map((k) => [norm(k), k])));
 const resolveSet = (text) => setIndex().get(norm(text).replace(/ set$/, '')) ?? null;
 
+// Buy the part, or buy relics until you are nearly sure to get it? With chance q per crack, n cracks
+// give it with certainty 1 − (1 − q)^n, so n = ln(1 − sure) / ln(1 − q). Each crack costs the relic's
+// lowest sell (intact, what the market sells) minus what its other rewards resell for at the best buy
+// order (under the dissolve threshold they count 0). Buy relics when n cracks cost no more than the part. Danilo's rule
+// on 2026-12-06, sure is 90% unless set to 80 or 95 on the Wishlist.
+const relicSure = () => (state.settings.relicSure ?? 90) / 100;
+function buyChoice(part) {
+  const sure = relicSure();
+  const options = (DATA.parts[part]?.relics ?? [])
+    .map((r) => {
+      const q = (chanceIn(r, part, 'intact') ?? 0) / 100;
+      const each = PRICES[`${r} Relic`]?.sell ?? null;
+      if (!q || each == null) return null;
+      const rest = sum(
+        DATA.relics[r].rewards.filter((w) => w.item !== part).map((w) => {
+          // Selling many parts goes at the buy orders (instant sell), not the lowest ask.
+          const v = priceEntry(w.item)?.buy ?? 0;
+          return (w.chance.intact / 100) * (v >= dissolveBelow() ? v : 0);
+        }),
+      );
+      const n = q >= 1 ? 1 : Math.ceil(Math.log(1 - sure) / Math.log(1 - q));
+      return { relic: r, q, each, rest, n, cost: n * Math.max(0, each - rest) };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.cost - b.cost);
+  const best = options[0];
+  if (!best) return null;
+  const partPrice = priceOf(part);
+  return { best, partPrice, sure, verdict: partPrice == null || best.cost <= partPrice ? 'relics' : 'part' };
+}
+function buyLine(part) {
+  const c = buyChoice(part);
+  if (!c) return '';
+  const { best: b, partPrice } = c;
+  const url = marketUrl(part);
+  const rurl = PRICES[`${b.relic} Relic`]?.slug ? `https://warframe.market/items/${PRICES[`${b.relic} Relic`].slug}` : null;
+  const link = (u, t) => (u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>` : t);
+  const tip = `${b.n} cracks give ${Math.round(c.sure * 100)}% certainty at ${fmtPct(b.q * 100)} each. Each crack costs ${fmtP(b.each)} minus about ${fmtP(b.rest, 1)} from selling the other rewards to buy orders.`;
+  return `<div class="buy-line" title="${esc(tip)}">Buy: ${partPrice != null ? `part ${link(url, fmtP(partPrice))}` : 'part not listed'} · or ${b.n} × ${link(rurl, `<b>${esc(b.relic)}</b>`)} at ${fmtP(b.each)} ≈ ${fmtP(b.cost)}
+    <span class="verdict ${c.verdict === 'relics' ? 'sell' : 'hold'}">${c.verdict === 'relics' ? 'Buy relics' : 'Buy the part'}</span></div>`;
+}
 const chanceIn = (relic, part, ref) => DATA.relics[relic]?.rewards.find((w) => w.item === part)?.chance[ref] ?? null;
 const refShort = { intact: 'I', exceptional: 'E', flawless: 'F', radiant: 'R' };
 const countsShort = (relic) =>
@@ -729,7 +771,7 @@ function whereToGet(part) {
     const market = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">warframe.market</a>` : 'warframe.market';
     lines.push(`<span class="badge vault">Vaulted</span> ${price != null ? `~${fmtP(price)} on ${market}` : `buy on ${market}`}`);
   }
-  return lines.map((l) => `<div>${l}</div>`).join('');
+  return lines.map((l) => `<div>${l}</div>`).join('') + buyLine(part);
 }
 
 function wishCard(set, need) {
@@ -817,6 +859,9 @@ VIEWS.wishlist = () => {
       <input class="grow" name="name" list="dl-sets" placeholder="Set, e.g. Loki Prime" autocomplete="off" data-focus="wish-add" required>
       <button class="primary">Add</button>
     </form>
+    <p class="small muted" style="margin:-4px 0 12px">Buy the part or relics: relics win when buying enough of them to get the part with
+      <select data-change="relic-sure" aria-label="Certainty">${[80, 90, 95].map((v) => `<option value="${v}"${Math.round(relicSure() * 100) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select>
+      certainty costs no more than the part, after selling the other drops to buy orders. Hover a Buy line for the numbers.</p>
     ${
       state.wishlist.length
         ? `<div class="toolbar">
@@ -3067,6 +3112,13 @@ function tradeSwitch(cur) {
     .map(([v, l, n, p]) => `<button class="${cur === v ? 'primary' : ''}" data-action="trade-section" data-sec="${v}" title="${n} to sell or trade, ${fmtP(p)} in the sell pile">${l} · ${n}${p ? ` <span class="seg-sub">${fmtP(p)}</span>` : ''}</button>`)
     .join('')}<button class="${cur === 'farm' ? 'primary' : ''}" data-action="trade-section" data-sec="farm" title="Missions and drops worth the most plat">Farm for plat</button></div>`;
 }
+CHANGES['relic-sure'] = (el) => {
+  const v = Number(el.value);
+  if (v === 90) delete state.settings.relicSure;
+  else state.settings.relicSure = v;
+  save('Saved');
+  render();
+};
 ACTIONS['trade-section'] = (el) => {
   ui.tradeSec = el.dataset.sec;
   render();
