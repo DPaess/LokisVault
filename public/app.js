@@ -2693,20 +2693,25 @@ ACTIONS['build-forma-step'] = (el) => {
 function finishPanel(b, slots, forma) {
   const done = Math.min(b.forma, forma);
   const pips = forma ? Array.from({ length: forma }, (_, i) => `<i class="pip${i < done ? ' on' : ''}"></i>`).join('') : '';
-  const fState = !forma ? '<span class="muted small">The plan needs no Forma</span>' : b.forma >= forma ? '<span class="ok small">✓ All applied</span>' : `<span class="small">${forma - b.forma} to go</span>`;
+  // The number is Forma you applied, the line under it how that compares with the plan's slot polarities.
+  const fState = !forma
+    ? `<span class="muted small">This plan's slot polarities need no Forma${b.forma ? `, you applied ${b.forma} anyway` : ''}</span>`
+    : b.forma >= forma
+      ? `<span class="ok small">✓ The plan needs ${forma}, all applied</span>`
+      : `<span class="small">The plan needs ${forma}, <b>${forma - b.forma} to go</b></span>`;
   const pot = [['', 'Not needed'], ['need', 'Needed'], ['done', 'Installed']];
   const x = needsOf([b]);
   const rest = { ...x, hunt: x.hunt.filter((h) => h.kind !== 'Item') };
   return `<h4>Finish this build</h4>
     <div class="finish-grid">
       <div class="finish-tile">
-        <div class="ft-label">Forma</div>
+        <div class="ft-label">Forma applied</div>
         <div class="row">
           <button class="small" data-action="build-forma-step" data-d="-1" ${b.forma ? '' : 'disabled'} aria-label="One Forma less">−</button>
-          <b class="ft-count">${b.forma}<span class="muted"> / ${forma}</span></b>
+          <b class="ft-count">${b.forma}</b>
           <button class="small" data-action="build-forma-step" data-d="1" aria-label="One Forma more">+</button>
-          ${fState}
         </div>
+        <div style="margin-top:6px">${fState}</div>
         ${pips ? `<div class="forma-pips">${pips}</div>` : ''}
       </div>
       <div class="finish-tile">
