@@ -614,3 +614,5 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .get-verdict.v-part { background: var(--gold); }
 .get-verdict.v-own { background: #b99cff; }
 .best-key { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #0f1115; background: #7fd49a; border-radius: 4px; padding: 0 5px; }
+.hunt-shard { position: relative; display: inline-block; width: 36px; height: 36px; flex: none; }
+.hunt-shard .shard-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

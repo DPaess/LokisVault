@@ -2261,8 +2261,8 @@ function needsOf(list) {
   const arcaneShort = sum([...n.arcanes.values()].map((e) => e.short));
   const hunt = [
     ...findMods.map(([name, e]) => ({ name, i: MODS.mods[name].i, kind: 'Mod', need: '1', builds: e.builds, where: whereFrom(MODS.mods[name]) })),
-    ...[...n.arcanes].map(([name, e]) => ({ name, i: MODS.arcanes[name].i, kind: 'Arcane', need: `${fmtNum(e.short)} copies`, builds: e.builds, where: whereFrom(MODS.arcanes[name]) })),
-    ...[...n.shards].map(([name, count]) => ({ name: `${name} Archon Shard`, kind: 'Shard', need: fmtNum(count), builds: [], where: '' })),
+    ...[...n.arcanes].map(([name, e]) => ({ name, icon: arcFig(MODS.arcanes[name], 'arc-xs'), kind: 'Arcane', need: `${fmtNum(e.short)} copies`, builds: e.builds, where: whereFrom(MODS.arcanes[name]) })),
+    ...[...n.shards].map(([name, count]) => ({ name: `${name} Archon Shard`, icon: `<span class="hunt-shard">${shardImg(name.replace(/^Tauforged /, ''), /^Tauforged /.test(name))}</span>`, kind: 'Shard', need: fmtNum(count), builds: [], where: '' })),
     ...(n.forma ? [{ name: 'Forma', kind: 'Item', need: fmtNum(n.forma), builds: [], where: '' }] : []),
     ...Object.entries(n.potatoes).map(([name, count]) => ({ name, kind: 'Item', need: fmtNum(count), builds: [], where: '' })),
   ];
@@ -2287,7 +2287,7 @@ function huntTable(x, showFor) {
     <thead><tr><th>Item</th><th>Kind</th><th class="num">Need</th>${showFor ? '<th>For</th>' : ''}<th>Where</th></tr></thead>
     <tbody>${x.hunt
       .map(
-        (h) => `<tr><td><div class="row" style="flex-wrap:nowrap">${artImg(h.i, 'thumb')}<span>${esc(h.name)}</span></div></td><td class="small muted">${h.kind}</td><td class="num">${h.need}</td>
+        (h) => `<tr><td><div class="row" style="flex-wrap:nowrap">${h.icon ?? artImg(h.i, 'thumb')}<span>${esc(h.name)}</span></div></td><td class="small muted">${h.kind}</td><td class="num">${h.need}</td>
           ${showFor ? `<td class="small">${esc(h.builds.join(', '))}</td>` : ''}<td class="small muted">${h.where}</td></tr>`,
       )
       .join('')}</tbody>
