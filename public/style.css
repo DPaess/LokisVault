@@ -616,3 +616,13 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .best-key { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #0f1115; background: #7fd49a; border-radius: 4px; padding: 0 5px; }
 .hunt-shard { position: relative; display: inline-block; width: 36px; height: 36px; flex: none; }
 .hunt-shard .shard-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* Finish this build: Forma and Reactor as icon slots, like the shards */
+.item-slots { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.item-slot { position: relative; width: 40px; height: 40px; border-radius: 8px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.item-slot .is-img { width: 100%; height: 100%; object-fit: contain; }
+.item-slot.todo { border: 1px dashed var(--line); }
+.item-slot.todo .is-img { opacity: 0.35; filter: grayscale(0.6); }
+.item-slot.off .is-img { opacity: 0.15; filter: grayscale(1); }
+.item-slot.on .is-img { filter: drop-shadow(0 0 6px rgba(240, 200, 110, 0.35)); }
+.item-slot.empty { border: 1px dashed var(--line); }
+.item-slot.big { width: 56px; height: 56px; }

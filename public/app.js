@@ -2691,8 +2691,14 @@ ACTIONS['build-forma-step'] = (el) => {
 // The end of an open build: Forma as a counter with a pip per Forma, the Reactor or Catalyst as three
 // buttons, then only the mods, arcanes and shards still to find (Forma and the Reactor are above).
 function finishPanel(b, slots, forma) {
-  const done = Math.min(b.forma, forma);
-  const pips = forma ? Array.from({ length: forma }, (_, i) => `<i class="pip${i < done ? ' on' : ''}"></i>`).join('') : '';
+  // One Forma icon per Forma, like the shard slots: bright when applied, dim and dashed when the plan
+  // still needs it.
+  const fIcon = MODS.img?.misc?.Forma;
+  const n = Math.max(forma, b.forma);
+  const pips = Array.from({ length: n }, (_, i) => {
+    const on = i < b.forma;
+    return `<span class="item-slot${on ? ' on' : ' todo'}" title="${on ? 'Applied' : 'Still to apply'}">${fIcon ? artImg(fIcon, 'is-img') : '<i class="pip"></i>'}</span>`;
+  }).join('');
   // The number is Forma you applied, the line under it how that compares with the plan's slot polarities.
   const fState = !forma
     ? `<span class="muted small">This plan's slot polarities need no Forma${b.forma ? `, you applied ${b.forma} anyway` : ''}</span>`
@@ -2706,19 +2712,21 @@ function finishPanel(b, slots, forma) {
     <div class="finish-grid">
       <div class="finish-tile">
         <div class="ft-label">Forma applied</div>
-        <div class="row">
+        <div class="item-slots">
           <button class="small" data-action="build-forma-step" data-d="-1" ${b.forma ? '' : 'disabled'} aria-label="One Forma less">−</button>
-          <b class="ft-count">${b.forma}</b>
+          ${pips || '<span class="item-slot empty"></span>'}
           <button class="small" data-action="build-forma-step" data-d="1" aria-label="One Forma more">+</button>
         </div>
         <div style="margin-top:6px">${fState}</div>
-        ${pips ? `<div class="forma-pips">${pips}</div>` : ''}
       </div>
       <div class="finish-tile">
         <div class="ft-label">${esc(slots.potato)}</div>
-        <div class="seg">${pot
-          .map(([v, l]) => `<button class="small${b.potato === v ? ' primary' : ''}" data-action="build-potato-set" data-v="${v}">${l}</button>`)
-          .join('')}</div>
+        <div class="item-slots">
+          <span class="item-slot big ${b.potato === 'done' ? 'on' : b.potato === 'need' ? 'todo' : 'off'}">${MODS.img?.misc?.[slots.potato] ? artImg(MODS.img.misc[slots.potato], 'is-img') : ''}</span>
+          <div class="seg">${pot
+            .map(([v, l]) => `<button class="small${b.potato === v ? ' primary' : ''}" data-action="build-potato-set" data-v="${v}">${l}</button>`)
+            .join('')}</div>
+        </div>
         <div class="small muted" style="margin-top:6px">${b.potato === 'done' ? '✓ Capacity doubled' : b.potato === 'need' ? 'Capacity counts it as installed' : 'Capacity stays at the item rank'}</div>
       </div>
     </div>
