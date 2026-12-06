@@ -1912,7 +1912,7 @@ function buildCard(b) {
   return `
     <article class="card build" data-build="${esc(b.id)}">
       <header>
-        ${artImg(it.i, 'item-icon')}
+
         <div class="grow">
           <h3>${esc(buildLabel(b))}</h3>
           <div class="row small muted">${b.name !== b.item ? `${esc(b.item)} · ` : ''}${esc(it.t)} · comes with ${innate ? esc(innate) : 'no polarities'}</div>
@@ -2073,11 +2073,10 @@ function modCtl(n, info, have, uses) {
       ${step('rank', 1, have < info.max, 'Rank up')}
       ${have < info.max ? `<button class="st-max" data-action="mod-max" data-name="${nm}" title="Set to max rank">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
     </div>
-    <div class="stepper" title="Extra copies beyond the one you use, unranked. They show in the Market tab.">
+    <div class="stepper short" title="Extra copies beyond the one you use, unranked. They show in the Market tab.">
       ${step('spare', -1, spare > 0, 'One spare less')}
       <span class="st-val"><small>Spares</small><b>${spare}</b></span>
       ${step('spare', 1, true, 'One spare more')}
-      <span class="st-max blank"></span>
     </div>
   </div>
   <button class="coll-remove" data-action="mod-forget" data-name="${nm}" title="Remove from your mods (undo in the toast)" aria-label="Remove ${nm} from your mods">✕</button>`;
@@ -2303,15 +2302,14 @@ ACTIONS['build-toggle'] = (el) => {
   else open.add(id);
   render();
 };
+// The chosen tab's build while closed: its progress and what is left, under the item's header (so no
+// picture or item name again).
 function buildClosed(b) {
-  const it = MODS.items[b.item];
   const prog = buildProgress(b);
   return `<article class="card build closed" data-build="${esc(b.id)}">
     <header data-action="build-toggle" role="button" tabindex="0" title="Open this build">
-      ${artImg(it.i, 'item-icon')}
       <div class="grow">
-        <h3>${esc(buildLabel(b))}</h3>
-        <div class="row small muted">${b.name !== b.item ? `${esc(b.item)} · ` : ''}${prog.total ? `${Math.round((prog.done / prog.total) * 100)}% done` : 'Empty plan'}</div>
+        <div class="row small muted">${prog.total ? `${Math.round((prog.done / prog.total) * 100)}% done` : 'Empty plan'}</div>
         <div class="need-chips">${needChips(needsOf([b]))}</div>
       </div>
       <span class="build-open-btn">Open ▾</span>
@@ -2330,13 +2328,27 @@ VIEWS.builds = () => {
   // Builds of the same frame or weapon sit together, in the order their first build appears.
   const groups = new Map();
   for (const b of state.builds) groups.set(b.item, [...(groups.get(b.item) ?? []), b]);
+  // One card per frame or weapon with its builds as tabs, like the game's configs A, B, C (Danilo's
+  // pick on 2026-12-06). The header adds up what every build of the item still needs.
   const groupHtml = [...groups]
     .map(([item, list]) => {
-      const cards = list.map((b) => (isOpen(b) ? buildCard(b) : buildClosed(b))).join('');
-      if (list.length < 2) return cards;
-      return `<section class="build-group">
-        <div class="build-group-head"><b>${esc(item)}</b> <span class="muted small">${list.length} builds</span><div class="need-chips">${needChips(needsOf(list))}</div></div>
-        ${cards}
+      const active = list.find((b) => b.id === ui.buildTab?.[item]) ?? list[0];
+      const pct = (b) => {
+        const p = buildProgress(b);
+        return p.total ? Math.round((p.done / p.total) * 100) : 0;
+      };
+      return `<section class="build-item">
+        <div class="bi-head">
+          ${artImg(MODS.items[item]?.i, 'item-icon')}
+          <div class="grow"><h3>${esc(item)}</h3>
+            <div class="small muted">${list.length} build${list.length > 1 ? 's' : ''}${list.length > 1 ? ' · all together still need' : ''}</div>
+            ${list.length > 1 ? `<div class="need-chips">${needChips(needsOf(list))}</div>` : ''}
+          </div>
+        </div>
+        <div class="bi-tabs" role="tablist">${list
+          .map((b) => `<button type="button" role="tab" class="bi-tab${b === active ? ' on' : ''}" aria-selected="${b === active}" data-action="build-tab" data-item="${esc(item)}" data-id="${esc(b.id)}">${esc(b.name)}<span class="bi-pct">${pct(b)}%</span></button>`)
+          .join('')}<button type="button" class="bi-tab add" data-action="build-tab-new" data-item="${esc(item)}" title="Another build for ${esc(item)}">+ New build</button></div>
+        <div class="bi-body">${isOpen(active) ? buildCard(active) : buildClosed(active)}</div>
       </section>`;
     })
     .join('');
@@ -2373,6 +2385,19 @@ function buildSave(msg, undoable = false) {
   render();
 }
 
+ACTIONS['build-tab'] = (el) => {
+  (ui.buildTab ??= {})[el.dataset.item] = el.dataset.id;
+  render();
+};
+ACTIONS['build-tab-new'] = (el) => {
+  const item = el.dataset.item;
+  const id = newId();
+  (ui.buildOpen ??= new Set()).add(id);
+  (ui.buildTab ??= {})[item] = id;
+  const at = state.builds.findLastIndex((b) => b.item === item) + 1;
+  state.builds.splice(at, 0, { id, item, name: nextBuildName(item), link: '', pols: innatePols(MODS.items[item]), mods: [], arcanes: [], shards: [], forma: 0, potato: '', cond: [] });
+  buildSave(`New build for ${item}`);
+};
 FORMS['build-new'] = (form, fd) => {
   const item = itemIndex().get(norm(fd.get('item')));
   if (!item) return toast(`“${fd.get('item')}” is not a frame or weapon in the game data`);
@@ -2380,6 +2405,7 @@ FORMS['build-new'] = (form, fd) => {
   (ui.buildOpen ??= new Set()).add(id);
   const name = String(fd.get('name') ?? '').trim().slice(0, 60) || nextBuildName(item);
   state.builds.unshift({ id, item, name, link: String(fd.get('link') ?? '').trim(), pols: innatePols(MODS.items[item]), mods: [], arcanes: [], shards: [], forma: 0, potato: '', cond: [] });
+  (ui.buildTab ??= {})[item] = id;
   buildSave(`New build for ${item}`);
 };
 ACTIONS['build-remove'] = (el) => {

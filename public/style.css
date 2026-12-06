@@ -530,8 +530,6 @@ details.note > summary { cursor: pointer; }
 .need-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
 .need-chip { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid rgba(217, 181, 106, 0.4); color: var(--text); }
 .need-chip.ok { border-color: rgba(120, 200, 140, 0.5); color: #7fd49a; }
-.build-group { border-left: 3px solid var(--gold-soft); padding-left: 12px; margin-bottom: 14px; }
-.build-group-head { margin: 4px 0 8px; }
 .build-foot { margin-top: 16px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.06); }
 
 /* Builds: Finish this build */
@@ -638,3 +636,16 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .seg > button, .seg > a { border: 0; border-radius: 0; margin: 0; }
 .seg > button + button, .seg > a + a { border-left: 1px solid var(--line); }
 .toolbar > .seg > button { padding: 0 12px; font-size: 13px; }
+.stepper.short { grid-template-columns: 28px 1fr 28px; max-width: 152px; }
+/* Builds: one card per item, its builds as tabs like the game's configs */
+.build-item { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); margin-bottom: 16px; overflow: hidden; }
+.bi-head { display: flex; gap: 12px; align-items: center; padding: 12px 14px 8px; }
+.bi-head h3 { margin: 0; }
+.bi-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.bi-tab { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: none; color: var(--muted); font-weight: 600; margin-bottom: -1px; }
+.bi-tab:hover { color: var(--text); border-color: transparent; }
+.bi-tab.on { color: var(--gold); background: var(--panel-2); border-color: var(--line); border-bottom: 1px solid var(--panel-2); }
+.bi-tab .bi-pct { font-size: 11px; font-weight: 500; color: var(--muted); }
+.bi-tab.add { color: var(--muted); font-weight: 500; }
+.bi-body { background: var(--panel-2); padding: 10px 14px 14px; }
+.bi-body > .card.build { margin: 0; border: 0; background: none; padding: 0; box-shadow: none; }
