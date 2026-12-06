@@ -1896,17 +1896,6 @@ function buildCard(b) {
 
       <h4>Mods</h4>
       ${modGrid(b)}
-      <form class="toolbar" data-form="build-add" style="margin-top:8px">
-        <input class="grow" name="name" list="dl-build-${cat}" placeholder="Add a mod or arcane, e.g. ${cat === 'Warframe' ? 'Primed Continuity' : cat === 'Melee' ? 'Primed Reach' : 'Serration'}" autocomplete="off" data-focus="build-add:${esc(b.id)}" required>
-        <button class="primary small">Add</button>
-      </form>
-      <details>
-        <summary class="small muted">Paste a list</summary>
-        <form data-form="build-paste" style="margin-top:6px">
-          <textarea name="text" rows="5" placeholder="One mod or arcane per line, e.g.&#10;Primed Continuity&#10;Serration R8&#10;Arcane Energize"></textarea>
-          <button class="small" style="margin-top:6px">Add these</button>
-        </form>
-      </details>
 
       ${
         slots.shards
@@ -1935,21 +1924,7 @@ function buildCard(b) {
           : ''
       }
 
-      <h4>Forma and ${esc(slots.potato)}</h4>
-      <div class="row">
-        <label class="row small">Forma applied <input type="number" min="0" step="1" value="${b.forma}" data-change="build-forma" data-focus="build-forma:${esc(b.id)}" style="width:64px"></label>
-        <span class="small muted">${forma ? `of ${forma} the plan needs` : 'The plan needs no Forma yet'}${forma ? ` · ${b.forma >= forma ? '<span class="ok">done</span>' : `${forma - b.forma} to go`}` : ''}</span>
-        <span class="spacer"></span>
-        <label class="row small">${esc(slots.potato)}
-          <select data-change="build-potato">
-            ${[['', 'Not needed'], ['need', 'Needed'], ['done', 'Installed']].map(([v, l]) => `<option value="${v}"${b.potato === v ? ' selected' : ''}>${l}</option>`).join('')}
-          </select>
-        </label>
-      </div>
-      ${(() => {
-        const x = needsOf([b]);
-        return `<h4>Still to find for this build</h4><div class="need-chips" style="margin-bottom:8px">${needChips(x)}</div>${huntTable(x, false)}`;
-      })()}
+      ${finishPanel(b, slots, forma)}
       <div class="row build-foot">
         <span class="spacer"></span>
         <button class="small danger" data-action="build-remove" title="Delete this build for good (your mods stay in your collection)">Delete build</button>
@@ -2402,20 +2377,6 @@ FORMS['build-add'] = (form, fd) => {
   if (m) ui.buildSel = { id: b.id, key: keyOf(m) };
   buildSave(`Added ${part.name}`);
 };
-FORMS['build-paste'] = (form, fd) => {
-  const b = buildOf(form);
-  const added = [];
-  const failed = [];
-  for (const line of String(fd.get('text') ?? '').split('\n').filter((l) => l.trim())) {
-    const { part, rank } = parseBuildLine(line);
-    const err = part ? addToBuild(b, part, rank) : 'unknown';
-    if (err) failed.push(line.trim());
-    else added.push(part.name);
-  }
-  save();
-  render();
-  toast(`Added ${added.length}${failed.length ? `. Not added: ${failed.slice(0, 4).join(', ')}${failed.length > 4 ? '…' : ''}` : ''}`);
-};
 CHANGES['mod-have'] = (el) => {
   checkpoint();
   const name = el.dataset.name;
@@ -2619,6 +2580,48 @@ CHANGES['build-potato'] = (el) => {
   buildOf(el).potato = el.value;
   buildSave();
 };
+ACTIONS['build-potato-set'] = (el) => {
+  buildOf(el).potato = el.dataset.v;
+  buildSave();
+};
+ACTIONS['build-forma-step'] = (el) => {
+  const b = buildOf(el);
+  b.forma = clampInt(b.forma + Number(el.dataset.d), 0, 99);
+  buildSave();
+};
+
+// The end of an open build: Forma as a counter with a pip per Forma, the Reactor or Catalyst as three
+// buttons, then only the mods, arcanes and shards still to find (Forma and the Reactor are above).
+function finishPanel(b, slots, forma) {
+  const done = Math.min(b.forma, forma);
+  const pips = forma ? Array.from({ length: forma }, (_, i) => `<i class="pip${i < done ? ' on' : ''}"></i>`).join('') : '';
+  const fState = !forma ? '<span class="muted small">The plan needs no Forma</span>' : b.forma >= forma ? '<span class="ok small">✓ All applied</span>' : `<span class="small">${forma - b.forma} to go</span>`;
+  const pot = [['', 'Not needed'], ['need', 'Needed'], ['done', 'Installed']];
+  const x = needsOf([b]);
+  const rest = { ...x, hunt: x.hunt.filter((h) => h.kind !== 'Item') };
+  return `<h4>Finish this build</h4>
+    <div class="finish-grid">
+      <div class="finish-tile">
+        <div class="ft-label">Forma</div>
+        <div class="row">
+          <button class="small" data-action="build-forma-step" data-d="-1" ${b.forma ? '' : 'disabled'} aria-label="One Forma less">−</button>
+          <b class="ft-count">${b.forma}<span class="muted"> / ${forma}</span></b>
+          <button class="small" data-action="build-forma-step" data-d="1" aria-label="One Forma more">+</button>
+          ${fState}
+        </div>
+        ${pips ? `<div class="forma-pips">${pips}</div>` : ''}
+      </div>
+      <div class="finish-tile">
+        <div class="ft-label">${esc(slots.potato)}</div>
+        <div class="seg">${pot
+          .map(([v, l]) => `<button class="small${b.potato === v ? ' primary' : ''}" data-action="build-potato-set" data-v="${v}">${l}</button>`)
+          .join('')}</div>
+        <div class="small muted" style="margin-top:6px">${b.potato === 'done' ? '✓ Capacity doubled' : b.potato === 'need' ? 'Capacity counts it as installed' : 'Capacity stays at the item rank'}</div>
+      </div>
+    </div>
+    <h4>Still to find</h4>
+    ${rest.hunt.length ? huntTable(rest, false) : '<div class="small ok">✓ You have every mod, arcane and shard this build uses.</div>'}`;
+}
 CHANGES['wallet'] = (el) => {
   state.wallet[el.dataset.k] = clampInt(el.value, 0, 1e12);
   buildSave();

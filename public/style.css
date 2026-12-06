@@ -533,3 +533,14 @@ details.note > summary { cursor: pointer; }
 .build-group { border-left: 3px solid var(--gold-soft); padding-left: 12px; margin-bottom: 14px; }
 .build-group-head { margin: 4px 0 8px; }
 .build-foot { margin-top: 16px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.06); }
+
+/* Builds: Finish this build */
+.finish-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 6px; }
+.finish-tile { border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 10px 12px; background: rgba(255,255,255,0.02); }
+.ft-label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.ft-count { font-size: 18px; min-width: 52px; text-align: center; }
+.forma-pips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.forma-pips .pip { width: 12px; height: 12px; transform: rotate(45deg); border: 1px solid var(--gold); display: inline-block; }
+.forma-pips .pip.on { background: var(--gold); }
+.build-foot button.danger { color: #ff8a8a; border-color: rgba(255, 110, 110, 0.5); }
+.build-foot button.danger:hover { background: rgba(255, 110, 110, 0.12); }
