@@ -587,3 +587,10 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .demo-bar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; background: #3a2d0f; border-bottom: 1px solid var(--gold); color: #f3e3bd; font-size: 13px; }
 .demo-bar b { color: var(--gold); }
 .demo-bar a { color: #f3e3bd; }
+
+/* Wishlist: ways to get a missing part */
+.where .get { margin: 2px 0; line-height: 1.45; }
+.where .get.is-best { color: var(--text); }
+.where .get:not(.is-best):not(.own) { opacity: 0.75; }
+.where .get .best { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #0f1115; background: #7fd49a; border-radius: 4px; padding: 0 5px; margin-right: 6px; }
+.where .get.own { color: #7fd49a; }

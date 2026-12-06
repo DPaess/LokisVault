@@ -698,16 +698,42 @@ ACTIONS['parts-remove-shown'] = () => {
 const setIndex = () => (setIndex.map ??= new Map(Object.keys(DATA.sets).map((k) => [norm(k), k])));
 const resolveSet = (text) => setIndex().get(norm(text).replace(/ set$/, '')) ?? null;
 
-// Buy the part, or buy relics until you are nearly sure to get it? With chance q per crack, n cracks
-// give it with certainty 1 − (1 − q)^n, so n = ln(1 − sure) / ln(1 − q). Each crack costs the relic's
-// lowest sell (intact, what the market sells) minus what its other rewards resell for at the best buy
-// order (under the dissolve threshold they count 0). Buy relics when n cracks cost no more than the part. Danilo's rule
-// on 2026-12-06, sure is 90% unless set to 80 or 95 on the Wishlist.
+// Buy the part, buy relics, or farm relics? Danilo's rules on 2026-12-06. Everything is in plat:
+//   * time is worth your best plat per hour in Market, Where to farm (what that hour would earn)
+//   * opening a relic takes CRACK_MIN minutes (one rotation of an endless fissure)
+//   * relics you own that hold the part are free cracks first, at their refinement's chance; the
+//     rest of the way is n cracks, n = ln((1 − sure) / miss) / ln(1 − q), sure 80, 90 or 95%
+//   * a crack's other rewards sell to buy orders (under the dissolve threshold they count 0)
+//   Buy the part: its price. Buy relics: n × (relic price − rest) + n cracks of time.
+//   Farm relics: n × (minutes to farm one at the best place + crack) of time − n × rest.
+const CRACK_MIN = 5;
 const relicSure = () => (state.settings.relicSure ?? 90) / 100;
-function buyChoice(part) {
+// Built once per render of the Wishlist: what time is worth, and where each relic farms fastest.
+let wishCtx = null;
+function wishContext() {
+  const spots = farmSpots();
+  const bestHour = Math.max(0, ...spots.filter((r) => !r.fissure).map((r) => r.platHour));
+  const fastest = new Map(); // relic -> { m, min } minutes per relic at its best place
+  for (const m of FARM?.missions ?? [])
+    for (const w of m.rewards) {
+      if (!/ Relic$/.test(w.i) || !w.e) continue;
+      const relic = w.i.replace(/ Relic$/, '');
+      const min = minutesFor(m) / w.e;
+      if (!fastest.has(relic) || min < fastest.get(relic).min) fastest.set(relic, { m, min });
+    }
+  return { perMin: (bestHour || 30) / 60, bestHour: bestHour || 30, fastest };
+}
+const restOf = (r, part) =>
+  sum(
+    DATA.relics[r].rewards.filter((w) => w.item !== part).map((w) => {
+      const v = priceEntry(w.item)?.buy ?? 0;
+      return (w.chance.intact / 100) * (v >= dissolveBelow() ? v : 0);
+    }),
+  );
+const cracksFor = (q, goal) => (q >= 1 ? 1 : Math.max(1, Math.ceil(Math.log(goal) / Math.log(1 - q))));
+function getChoice(part) {
+  const ctx = (wishCtx ??= wishContext());
   const sure = relicSure();
-  // Relics you own that hold the part are free cracks, each at its own refinement's chance. miss is
-  // the chance none of them gives it, so only the cracks still needed after them get bought.
   let miss = 1;
   let ownedN = 0;
   for (const r of DATA.parts[part]?.relics ?? [])
@@ -720,44 +746,57 @@ function buyChoice(part) {
       }
     }
   const own = { n: ownedN, chance: 1 - miss };
-  const goal = (1 - sure) / miss; // the miss chance the bought relics still have to bring it down to
-  if (ownedN && goal >= 1) return { own, sure, best: null, partPrice: priceOf(part), verdict: 'own' };
-  const options = (DATA.parts[part]?.relics ?? [])
-    .map((r) => {
-      const q = (chanceIn(r, part, 'intact') ?? 0) / 100;
-      const each = PRICES[`${r} Relic`]?.sell ?? null;
-      if (!q || each == null) return null;
-      const rest = sum(
-        DATA.relics[r].rewards.filter((w) => w.item !== part).map((w) => {
-          // Selling many parts goes at the buy orders (instant sell), not the lowest ask.
-          const v = priceEntry(w.item)?.buy ?? 0;
-          return (w.chance.intact / 100) * (v >= dissolveBelow() ? v : 0);
-        }),
-      );
-      const n = q >= 1 ? 1 : Math.max(1, Math.ceil(Math.log(goal) / Math.log(1 - q)));
-      return { relic: r, q, each, rest, n, cost: n * Math.max(0, each - rest) };
-    })
-    .filter(Boolean)
-    .sort((a, b) => a.cost - b.cost);
-  const best = options[0];
-  if (!best) return null;
+  const goal = (1 - sure) / miss;
   const partPrice = priceOf(part);
-  return { own, best, partPrice, sure, verdict: partPrice == null || best.cost <= partPrice ? 'relics' : 'part' };
+  if (ownedN && goal >= 1) return { own, sure, ctx, partPrice, best: 'own' };
+  const buy = [];
+  const farm = [];
+  for (const r of DATA.parts[part]?.relics ?? []) {
+    const q = (chanceIn(r, part, 'intact') ?? 0) / 100;
+    if (!q) continue;
+    const n = cracksFor(q, goal);
+    const rest = restOf(r, part);
+    const crackTime = n * CRACK_MIN;
+    const each = PRICES[`${r} Relic`]?.sell ?? null;
+    if (each != null) buy.push({ relic: r, q, n, each, rest, hours: crackTime / 60, cost: n * Math.max(0, each - rest) + crackTime * ctx.perMin });
+    const f = DATA.relics[r].farmable && ctx.fastest.get(r);
+    if (f) {
+      const minutes = n * (f.min + CRACK_MIN);
+      farm.push({ relic: r, q, n, rest, place: f.m, hours: minutes / 60, cost: Math.max(0, minutes * ctx.perMin - n * rest) });
+    }
+  }
+  buy.sort((a, b) => a.cost - b.cost);
+  farm.sort((a, b) => a.cost - b.cost);
+  const options = [
+    partPrice != null && { k: 'part', cost: partPrice },
+    buy[0] && { k: 'relics', cost: buy[0].cost },
+    farm[0] && { k: 'farm', cost: farm[0].cost },
+  ].filter(Boolean);
+  options.sort((a, b) => a.cost - b.cost);
+  return { own, sure, ctx, partPrice, buy: buy[0], farm: farm[0], best: options[0]?.k ?? null };
 }
-function buyLine(part) {
-  const c = buyChoice(part);
-  if (!c) return '';
-  const pc = `${Math.round(c.sure * 100)}%`;
-  const mine = c.own.n ? `your ${c.own.n} relic${c.own.n > 1 ? 's' : ''} that drop it give ${fmtPct(c.own.chance * 100)}` : '';
-  if (c.verdict === 'own')
-    return `<div class="buy-line">Buy nothing: ${mine}, past ${pc} <span class="verdict sell">Crack yours</span></div>`;
-  const { best: b, partPrice } = c;
-  const url = marketUrl(part);
-  const rurl = PRICES[`${b.relic} Relic`]?.slug ? `https://warframe.market/items/${PRICES[`${b.relic} Relic`].slug}` : null;
+const hrs = (h) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : `${h < 10 ? h.toFixed(1).replace(/\.0$/, '') : Math.round(h)} h`);
+// The plain words under a missing part: the best way first, then the three options.
+function getLines(part) {
+  const c = getChoice(part);
   const link = (u, t) => (u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>` : t);
-  const tip = `${c.own.n ? `Your ${c.own.n} relics give ${fmtPct(c.own.chance * 100)} first, then ` : ''}${b.n} bought cracks reach ${pc} certainty at ${fmtPct(b.q * 100)} each. Each crack costs ${fmtP(b.each)} minus about ${fmtP(b.rest, 1)} from selling the other rewards to buy orders.`;
-  return `<div class="buy-line" title="${esc(tip)}">Buy: ${partPrice != null ? `part ${link(url, fmtP(partPrice))}` : 'part not listed'} · or ${c.own.n ? `${mine}, then ` : ''}${b.n}${c.own.n ? ' more' : ''} × ${link(rurl, `<b>${esc(b.relic)}</b>`)} at ${fmtP(b.each)} ≈ ${fmtP(b.cost)}
-    <span class="verdict ${c.verdict === 'relics' ? 'sell' : 'hold'}">${c.verdict === 'relics' ? 'Buy relics' : 'Buy the part'}</span></div>`;
+  const relicUrl = (r) => (PRICES[`${r} Relic`]?.slug ? `https://warframe.market/items/${PRICES[`${r} Relic`].slug}` : null);
+  const pc = `${Math.round(c.sure * 100)}%`;
+  const out = [];
+  if (c.own.n)
+    out.push(`<div class="get own">You own <b>${c.own.n}</b> relic${c.own.n > 1 ? 's' : ''} that can drop it: <b>${fmtPct(c.own.chance * 100)}</b> chance from those alone.${c.best === 'own' ? ` That is past ${pc}, so just crack them.` : ' Crack them first.'}</div>`);
+  if (c.best === 'own') return out.join('');
+  const mark = (k) => (c.best === k ? '<span class="best">Best</span>' : '');
+  out.push(`<div class="get${c.best === 'part' ? ' is-best' : ''}">${mark('part')}<b>Buy the part:</b> ${c.partPrice != null ? `${link(marketUrl(part), fmtP(c.partPrice))} on warframe.market` : 'not listed on warframe.market'}</div>`);
+  if (c.buy) {
+    const b = c.buy;
+    out.push(`<div class="get${c.best === 'relics' ? ' is-best' : ''}" title="${esc(`${b.n} cracks at ${fmtPct(b.q * 100)} each reach ${pc} certainty${c.own.n ? ' after your own relics' : ''}. Each relic costs ${fmtP(b.each)}, its other drops sell for about ${fmtP(b.rest, 1)}. Opening takes ${CRACK_MIN} min each, your time is worth ${fmtP(c.ctx.bestHour)} an hour.`)}">${mark('relics')}<b>Buy relics:</b> ${b.n} × ${link(relicUrl(b.relic), esc(b.relic))} at ${fmtP(b.each)}, ~${hrs(b.hours)} opening ≈ <b>${fmtP(b.cost)}</b></div>`);
+  }
+  if (c.farm) {
+    const f = c.farm;
+    out.push(`<div class="get${c.best === 'farm' ? ' is-best' : ''}" title="${esc(`${f.n} relics at ${fmtPct(f.q * 100)} each reach ${pc} certainty${c.own.n ? ' after your own relics' : ''}. ${f.place.node} (${f.place.planet}, ${f.place.type}) gives one about every ${Math.round(c.ctx.fastest.get(f.relic).min)} min, plus ${CRACK_MIN} min to open each. Your time is worth ${fmtP(c.ctx.bestHour)} an hour, minus what the other drops sell for.`)}">${mark('farm')}<b>Farm relics:</b> ${esc(f.relic)} at ${esc(f.place.node)} <span class="muted">(${esc(f.place.planet)}, ${esc(missionKind(f.place))})</span>, ${f.n} relics, ~${hrs(f.hours)} ≈ <b>${fmtP(f.cost)}</b> of your time</div>`);
+  } else out.push(`<div class="get muted"><b>Farm relics:</b> not possible, every relic with it is vaulted (they can return with Prime Resurgence)</div>`);
+  return out.join('');
 }
 const chanceIn = (relic, part, ref) => DATA.relics[relic]?.rewards.find((w) => w.item === part)?.chance[ref] ?? null;
 const refShort = { intact: 'I', exceptional: 'E', flawless: 'F', radiant: 'R' };
@@ -777,27 +816,7 @@ function whereToGet(part) {
     return `<div>Built from the ${esc(part)} set: build it, then mark it as built (or add it in Prime parts).${wish}</div>
       <div>Or buy the set on ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">warframe.market</a>` : 'warframe.market'}${price != null ? ` for ~${fmtP(price)}` : ''}.</div>`;
   }
-  const relics = info?.relics ?? [];
-  const lines = [];
-  const mine = relics.filter((r) => relicTotal(r) > 0);
-  if (mine.length) {
-    lines.push(`In your relics: ${mine
-      .map((r) => `<b>${esc(r)}</b> (${countsShort(r)}, ${fmtPct(chanceIn(r, part, bestRef(r)))})`)
-      .join(', ')}`);
-  }
-  const farm = relics.filter((r) => DATA.relics[r].farmable).sort((a, b) => chanceIn(b, part, 'intact') - chanceIn(a, part, 'intact'));
-  if (farm.length) {
-    lines.push(`Farm: ${farm
-      .map((r) => `<b>${esc(r)}</b> ${fmtPct(chanceIn(r, part, 'intact'))} → ${fmtPct(chanceIn(r, part, 'radiant'))} rad`)
-      .join(', ')}`);
-  } else {
-    const price = priceOf(part);
-    const url = marketUrl(part);
-    // Short on purpose: the card says once that vaulted parts can come back in Prime Resurgence.
-    const market = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">warframe.market</a>` : 'warframe.market';
-    lines.push(`<span class="badge vault">Vaulted</span> ${price != null ? `~${fmtP(price)} on ${market}` : `buy on ${market}`}`);
-  }
-  return lines.map((l) => `<div>${l}</div>`).join('') + buyLine(part);
+  return getLines(part);
 }
 
 function wishCard(set, need) {
@@ -851,6 +870,7 @@ const setProgress = (set) => {
 };
 
 VIEWS.wishlist = () => {
+  wishCtx = null;
   const need = needs();
   const f = (ui.wish ??= { q: '', category: '', status: '', source: '', sort: 'name', dir: 'asc' });
   const q = norm(f.q);
@@ -885,9 +905,9 @@ VIEWS.wishlist = () => {
       <input class="grow" name="name" list="dl-sets" placeholder="Set, e.g. Loki Prime" autocomplete="off" data-focus="wish-add" required>
       <button class="primary">Add</button>
     </form>
-    <p class="small muted" style="margin:-4px 0 12px">Buy the part or relics: relics win when buying enough of them to get the part with
+    <p class="small muted" style="margin:-4px 0 12px">Each missing part compares buying it, buying relics and farming relics, in plat: enough relics to get it with
       <select data-change="relic-sure" aria-label="Certainty">${[80, 90, 95].map((v) => `<option value="${v}"${Math.round(relicSure() * 100) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select>
-      certainty costs no more than the part, after selling the other drops to buy orders. Hover a Buy line for the numbers.</p>
+      certainty, ${CRACK_MIN} min to open each, and your time at what your best farm earns (Market, Where to farm). Hover a line for its numbers.</p>
     ${
       state.wishlist.length
         ? `<div class="toolbar">
