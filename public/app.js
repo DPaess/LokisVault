@@ -2158,20 +2158,25 @@ function arcanesView() {
               const uses = need.get(n);
               const rank = Math.min(arcaneRankOf(have), info.max);
               const short = uses ? Math.max(0, uses.copies - have) : 0;
-              return `<div class="arc-item${have ? '' : ' missing'}">
+              const nm = esc(n);
+              // Like a card in the Mods tab: the arcane, who uses it, one Copies stepper, ✕ to remove.
+              return `<div class="arc-item coll-item${have ? '' : ' missing'}">
                 ${arcFig(info)}
-                <b class="arc-name">${esc(n)}</b>
+                <b class="arc-name">${nm}</b>
                 <span class="small muted">${esc(info.t)} · max R${info.max}</span>
                 ${diamonds(rank, uses ? info.max : 0, info.max)}
-                <span class="small">${have ? `${fmtNum(have)} cop${have === 1 ? 'y' : 'ies'}${rank >= 0 ? ` · makes R${rank}` : ''}` : '<span class="miss">Not owned</span>'}</span>
-                ${uses ? `<span class="small ${short ? 'miss' : 'ok'}" title="${esc(uses.builds.join(', '))}">★ builds need ${fmtNum(uses.copies)}${short ? `, ${fmtNum(short)} short` : ''}</span>` : ''}
-                <div class="row arc-ctl">
-                  <button class="small" data-action="arc-step" data-name="${esc(n)}" data-d="-1" aria-label="One copy less">−</button>
-                  <input type="number" min="0" step="1" value="${have}" data-change="arc-have" data-name="${esc(n)}" data-focus="arc:${esc(n)}" aria-label="Copies of ${esc(n)}">
-                  <button class="small" data-action="arc-step" data-name="${esc(n)}" data-d="1" aria-label="One copy more">+</button>
-                  ${have < arcaneCopies(info.max) ? `<button class="small" data-action="arc-max" data-name="${esc(n)}" title="Set to the ${arcaneCopies(info.max)} copies of a max rank one">Max</button>` : ''}
-                </div>
-                ${!have && info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where ↗</a>` : ''}
+                ${uses ? `<div class="mod-uses" title="${esc(uses.builds.join(', '))}">Used by ${esc(uses.builds.join(', '))}${short ? ` · ${fmtNum(short)} short` : ''}</div>` : ''}
+                ${
+                  have
+                    ? `<div class="mod-ctl"><div class="stepper" title="Copies you own: ${arcaneCopies(info.max)} make a max rank one">
+                        <button class="st-btn" data-action="arc-step" data-name="${nm}" data-d="-1" aria-label="One copy less">−</button>
+                        <span class="st-val"><small>Copies</small><b>${fmtNum(have)}</b><span class="muted small">R${rank}</span></span>
+                        <button class="st-btn" data-action="arc-step" data-name="${nm}" data-d="1" aria-label="One copy more">+</button>
+                        ${have < arcaneCopies(info.max) ? `<button class="st-max" data-action="arc-max" data-name="${nm}" title="Set to the ${arcaneCopies(info.max)} copies of a max rank one">Max</button>` : '<span class="st-max done" title="Max rank">✓</span>'}
+                      </div></div>
+                      <button class="coll-remove" data-action="arc-forget" data-name="${nm}" title="Remove from your arcanes (undo in the toast)" aria-label="Remove ${nm} from your arcanes">✕</button>`
+                    : `<div class="mod-ctl not-owned"><button class="small primary" data-action="arc-step" data-name="${nm}" data-d="1">I have it</button>${info.w ? `<a class="small" href="${esc(info.w)}" target="_blank" rel="noopener">Where to get it ↗</a>` : ''}</div>`
+                }
               </div>`;
             })
             .join('')}</div>${pg.more}`
@@ -2199,6 +2204,11 @@ CHANGES['arc-have'] = (el) => {
 ACTIONS['arc-step'] = (el) => {
   setArcane(el.dataset.name, (state.arcanes[el.dataset.name] ?? 0) + Number(el.dataset.d));
   buildSave();
+};
+ACTIONS['arc-forget'] = (el) => {
+  checkpoint();
+  setArcane(el.dataset.name, 0);
+  buildSave(`${el.dataset.name} removed from your arcanes`, true);
 };
 ACTIONS['arc-max'] = (el) => {
   setArcane(el.dataset.name, arcaneCopies(MODS.arcanes[el.dataset.name].max));
