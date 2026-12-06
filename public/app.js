@@ -738,12 +738,8 @@ function getChoice(part) {
   (ctx.choices ??= new Map()).set(part, c);
   return c;
 }
-// What to do about a missing part, in one or two words for its row (Danilo, 2026-12-06).
-const GET_WORD = { own: 'Crack yours', part: 'Buy part', relics: 'Buy relics', farm: 'Farm' };
-const getVerdict = (part) => {
-  const k = getChoice(part).best;
-  return k ? `<span class="get-verdict v-${k}">${GET_WORD[k]}</span>` : '';
-};
+// The green tag on the best way to get a part says what to do in one word (Danilo, 2026-12-06).
+const GET_WORD = { own: 'Crack', part: 'Buy', relics: 'Relics', farm: 'Farm' };
 function computeChoice(part, ctx) {
   const sure = relicSure();
   let miss = 1;
@@ -795,10 +791,10 @@ function getLines(part) {
   const relicUrl = (r) => (PRICES[`${r} Relic`]?.slug ? `https://warframe.market/items/${PRICES[`${r} Relic`].slug}` : null);
   const pc = `${Math.round(c.sure * 100)}%`;
   const out = [];
+  const mark = (k) => (c.best === k ? `<span class="best">${GET_WORD[k]}</span>` : '');
   if (c.own.n)
-    out.push(`<div class="get own">You own <b>${c.own.n}</b> relic${c.own.n > 1 ? 's' : ''} that can drop it: <b>${fmtPct(c.own.chance * 100)}</b> chance from those alone.${c.best === 'own' ? ` That is past ${pc}, so just crack them.` : ' Crack them first.'}</div>`);
+    out.push(`<div class="get own">${mark('own')}You own <b>${c.own.n}</b> relic${c.own.n > 1 ? 's' : ''} that can drop it: <b>${fmtPct(c.own.chance * 100)}</b> chance from those alone.${c.best === 'own' ? ` That is past ${pc}, so just crack them.` : ' Crack them first.'}</div>`);
   if (c.best === 'own') return out.join('');
-  const mark = () => '';
   out.push(`<div class="get${c.best === 'part' ? ' is-best' : ''}">${mark('part')}<b>Buy the part:</b> ${c.partPrice != null ? `${link(marketUrl(part), fmtP(c.partPrice))} on warframe.market` : 'not listed on warframe.market'}</div>`);
   if (c.buy) {
     const b = c.buy;
@@ -843,7 +839,7 @@ function wishCard(set, need) {
     const ok = o >= (need[p.name] ?? p.count);
     return `<div class="part-line">
       <span>${esc(p.name)}</span>
-      <span class="row" style="gap:8px;flex-wrap:nowrap">${ok || !DATA.parts[p.name] || DATA.parts[p.name].built ? '' : getVerdict(p.name)}<span class="${ok ? 'ok' : 'miss'}">${o} / ${p.count}${(need[p.name] ?? 0) > p.count ? ` <span class="muted small">(${need[p.name]} for all sets)</span>` : ''}</span></span>
+      <span class="row" style="gap:8px;flex-wrap:nowrap"><span class="${ok ? 'ok' : 'miss'}">${o} / ${p.count}${(need[p.name] ?? 0) > p.count ? ` <span class="muted small">(${need[p.name]} for all sets)</span>` : ''}</span></span>
       ${ok ? '' : `<div class="where">${whereToGet(p.name)}</div>`}
     </div>`;
   });
@@ -920,7 +916,7 @@ VIEWS.wishlist = () => {
     <p class="small muted" style="margin:-4px 0 12px">Each missing part compares buying it, buying relics and farming relics, in plat: enough relics to get it with
       <select data-change="relic-sure" aria-label="Certainty">${[80, 90, 95].map((v) => `<option value="${v}"${Math.round(relicSure() * 100) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select>
       certainty, ${CRACK_MIN} min to open each, and your time at what your best farm earns (Market, Where to farm). Hover a line for its numbers.<br>
-      Each missing part says what to do: <span class="get-verdict v-farm">Farm</span> its relics and open them, <span class="get-verdict v-relics">Buy relics</span> and open them, <span class="get-verdict v-part">Buy part</span> on warframe.market, or <span class="get-verdict v-own">Crack yours</span> when the relics you own are enough.</p>
+      The green tag marks the best way: <span class="best-key">Buy</span> the part, buy <span class="best-key">Relics</span> and open them, <span class="best-key">Farm</span> the relics, or <span class="best-key">Crack</span> the relics you own.</p>
     ${
       state.wishlist.length
         ? `<div class="toolbar">
