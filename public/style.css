@@ -465,3 +465,11 @@ details.note > summary { cursor: pointer; }
 .pol-pick .pp.mod:not(.cur) { border-color: rgba(124, 240, 143, 0.55); }
 .pp-none { font-size: 12px; }
 @media (max-width: 600px) { .me-head { flex-wrap: wrap; } }
+
+/* The list as arcanes, when an arcane slot is selected */
+.arc-strip { grid-template-rows: repeat(2, auto) !important; grid-auto-columns: 118px; }
+.arc-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: grab; text-align: center; }
+.arc-card:hover { border-color: var(--gold); }
+.arc-card.picked { outline: 2px solid var(--gold); outline-offset: 2px; }
+.arc-card .arc-art { width: 64px; height: 64px; }
+.arc-card .arc-name { font-size: 12px; line-height: 1.2; }

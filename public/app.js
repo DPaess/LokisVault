@@ -1560,12 +1560,12 @@ function arcaneSlot(b, i) {
   const key = `a${i}`;
   const sel = selected(b) === key ? ' sel' : '';
   if (!a)
-    return `<button type="button" class="arc-slot empty${sel}" data-action="build-select" data-key="${key}" aria-label="Arcane slot ${i + 1}, empty">
+    return `<button type="button" class="arc-slot empty${sel}" data-action="build-select" data-key="${key}" data-slot-drop="${key}" aria-label="Arcane slot ${i + 1}, empty">
       <span class="plus">+</span><span class="slot-label">Arcane</span></button>`;
   const info = MODS.arcanes[a.name];
   const got = Math.min(arcaneRankOf(a.have), info.max);
   const need = arcaneCopies(a.rank);
-  return `<button type="button" class="arc-slot${a.have ? '' : ' missing'}${sel}" data-action="build-select" data-key="${key}" title="${esc(`${a.name}: ${a.have} of ${need} copies for rank ${a.rank}`)}">
+  return `<button type="button" class="arc-slot${a.have ? '' : ' missing'}${sel}" data-action="build-select" data-key="${key}" data-slot-drop="${key}" title="${esc(`${a.name}: ${a.have} of ${need} copies for rank ${a.rank}`)}">
     <span class="arc-art">${artImg(info.i)}</span>
     <span class="arc-name">${esc(a.name)}</span>
     ${diamonds(got, a.rank, info.max)}
@@ -1577,27 +1577,31 @@ function arcaneSlot(b, i) {
 function arcaneEditor(b, i) {
   const a = b.arcanes[i];
   const cat = buildCat(b);
+  const close = `<button type="button" class="small ghost" data-action="build-deselect" title="Close" aria-label="Close">✕</button>`;
+  const field = (label, aside, body) => `<div class="me-field"><div class="me-label">${label}${aside ? `<span>${aside}</span>` : ''}</div>${body}</div>`;
   if (!a)
     return `<div class="slot-editor">
-      <div class="row"><b>Arcane slot ${i + 1}</b><span class="muted small">empty</span></div>
-      <form class="toolbar" data-form="build-add" style="margin:8px 0 0">
-        <input class="grow" name="name" list="dl-build-${cat}" placeholder="Arcane for this slot, e.g. ${cat === 'Warframe' ? 'Arcane Energize' : 'Primary Merciless'}" autocomplete="off" data-focus="build-arc-add:${esc(b.id)}" required>
-        <button class="primary small">Put here</button>
-      </form>
+      <div class="me-head"><div class="grow"><b>Arcane slot ${i + 1}</b> <span class="muted small">empty</span></div>${close}</div>
+      <div class="me-grid">${field('Put an arcane here', 'or double click one in the list below', `<form class="row" data-form="build-add">
+        <input class="grow" name="name" list="dl-build-${cat}" placeholder="e.g. ${cat === 'Warframe' ? 'Arcane Energize' : 'Primary Merciless'}" autocomplete="off" data-focus="build-arc-add:${esc(b.id)}" required>
+        <button class="primary small">Put here</button></form>`)}</div>
     </div>`;
   const info = MODS.arcanes[a.name];
   const need = arcaneCopies(a.rank);
   return `<div class="slot-editor">
-    <div class="row">${artImg(info.i, 'thumb')}<b>${esc(a.name)}</b><span class="small muted">${esc(info.t)} arcane · max R${info.max}${info.w ? ` · <a href="${esc(info.w)}" target="_blank" rel="noopener">Wiki ↗</a>` : ''}</span></div>
-    ${a.have < need ? `<div class="small muted" style="margin-top:4px">Where: ${whereFrom({ ...info, w: null })}</div>` : ''}
-    <div class="row" style="margin-top:8px">
-      <label class="row small">Copies you have
-        <input type="number" min="0" step="1" value="${a.have}" data-change="build-arc-have" data-name="${esc(a.name)}" data-focus="build-arc-have:${esc(b.id)}:${esc(a.name)}" style="width:70px"></label>
-      <label class="row small">Target rank
-        <input type="number" min="0" max="${info.max}" step="1" value="${a.rank}" data-change="build-arc-rank" data-name="${esc(a.name)}" data-focus="build-arc-rank:${esc(b.id)}:${esc(a.name)}" style="width:70px"></label>
-      <span class="spacer"></span>
-      <span class="small ${a.have >= need ? 'ok' : 'muted'}">${a.have >= need ? 'Enough copies' : `${fmtNum(need - a.have)} more of ${fmtNum(need)}`}</span>
-      <button class="small ghost danger" data-action="build-arc-remove" data-name="${esc(a.name)}">Remove</button>
+    <div class="me-head">
+      ${artImg(info.i, 'me-thumb')}
+      <div class="grow">
+        <div class="me-title"><b>${esc(a.name)}</b>${a.have ? '' : '<span class="badge miss-b">Not owned</span>'}</div>
+        <div class="small muted">${esc(info.t)} arcane · max rank ${info.max}${info.w ? ` · <a href="${esc(info.w)}" target="_blank" rel="noopener">Wiki ↗</a>` : ''}</div>
+      </div>
+      <button class="small danger" data-action="build-arc-remove" data-name="${esc(a.name)}">Remove</button>
+      ${close}
+    </div>
+    ${a.have < need ? `<div class="me-find small"><b>Where to find it</b> ${whereFrom({ ...info, w: null })}</div>` : ''}
+    <div class="me-grid">
+      ${field('Copies you have', a.have >= need ? '<b class="ok">Enough</b>' : `${fmtNum(need - a.have)} more of ${fmtNum(need)}`, `<input type="number" min="0" step="1" value="${a.have}" data-change="build-arc-have" data-name="${esc(a.name)}" data-focus="build-arc-have:${esc(b.id)}:${esc(a.name)}" style="width:90px">`)}
+      ${field('Rank for this build', `${fmtNum(need)} copies`, rankPicker(a.rank, info.max, 'build-arc-rank', a.name))}
     </div>
   </div>`;
 }
@@ -1636,10 +1640,14 @@ function modHasStat(n, key) {
 }
 function modStrip(b) {
   const f = ((ui.coll ??= {})[b.id] ??= { q: '', sort: 'rank', all: false });
+  // The selected slot narrows the list: the exilus shows only exilus mods, the aura or stance slot
+  // only those, and an arcane slot turns the list into arcanes (Danilo, 2026-12-05).
+  const sel = selected(b);
+  if (sel?.[0] === 'a') return arcaneStrip(b, f);
   const q = norm(f.q);
   const used = new Set(b.mods.map((m) => m.name));
   const names = Object.keys(f.all ? MODS.mods : state.mods)
-    .filter((n) => MODS.mods[n] && !used.has(n) && !modMisfit(b, n) && (!q || norm(n).includes(q)) && (!f.stat || modHasStat(n, f.stat)));
+    .filter((n) => MODS.mods[n] && !used.has(n) && !modMisfit(b, n) && (!sel || fitsSlot(b, n, sel)) && (!q || norm(n).includes(q)) && (!f.stat || modHasStat(n, f.stat)));
   const drain = (n) => Math.abs(MODS.mods[n].dr) + MODS.mods[n].max;
   const by = {
     rank: (x, y) => (modRank(y) ?? -1) - (modRank(x) ?? -1) || x.localeCompare(y),
@@ -1653,6 +1661,7 @@ function modStrip(b) {
   return `<div class="mod-strip ${cardsCls()}" data-slot-drop="coll">
     <div class="toolbar strip-bar">
       <input type="search" class="grow" placeholder="Search" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search mods for this build">
+      ${sel && sel[0] !== 'n' ? `<button type="button" class="small primary" data-action="build-deselect" title="Show mods for every slot">${esc(slotName(b, sel))} only ✕</button>` : ''}
       <div class="seg">${[[false, 'My mods'], [true, 'All mods']]
         .map(([v, l]) => `<button type="button" class="small${f.all === v ? ' primary' : ''}" data-action="coll-all" data-all="${v ? 1 : ''}">${l}</button>`)
         .join('')}</div>
@@ -1669,6 +1678,52 @@ function modStrip(b) {
     <div class="small muted">${names.length > LIMIT ? `${LIMIT} of ${names.length} shown, search to narrow. ` : ''}Drag a mod onto a slot, or double click it to fill the selected slot (else the first free one). Double click a slotted mod, use its ✕ or drag it down here to take it out. Pick a Stat, or click one on the left, to see only the mods that change it.</div>
   </div>`;
 }
+
+// The list when an arcane slot is selected: the arcanes this item takes, not in the build yet. Double
+// click one (or Enter) to put it in, or drag it onto an arcane slot.
+function arcaneStrip(b, f) {
+  const cat = buildCat(b);
+  const q = norm(f.q);
+  const used = new Set(b.arcanes.map((a) => a.name));
+  const names = Object.keys(MODS.arcanes)
+    .filter((n) => ARCANE_TYPES[cat].includes(MODS.arcanes[n].t) && !used.has(n) && (!q || norm(n).includes(q)))
+    .sort((x, y) => x.localeCompare(y));
+  const id = esc(b.id);
+  return `<div class="mod-strip" data-slot-drop="coll">
+    <div class="toolbar strip-bar">
+      <input type="search" class="grow" placeholder="Search arcanes" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search arcanes for this build">
+      <button type="button" class="small primary" data-action="build-deselect" title="Back to mods">Arcanes only ✕</button>
+    </div>
+    ${
+      names.length
+        ? `<div class="strip arc-strip">${names
+            .map((n) => `<div class="arc-card${ui.collPick?.id === b.id && ui.collPick.name === n ? ' picked' : ''}" draggable="true" role="button" tabindex="0" data-action="coll-arc" data-arc="${esc(n)}" title="${esc(`${n}: ${MODS.arcanes[n].t} arcane, max rank ${MODS.arcanes[n].max}`)}">
+                <span class="arc-art">${artImg(MODS.arcanes[n].i)}</span><span class="arc-name">${esc(n)}</span></div>`)
+            .join('')}</div>`
+        : `<div class="empty small">${q ? 'No arcane matches.' : 'Every arcane that fits is already in the build.'}</div>`
+    }
+    <div class="small muted">Double click an arcane, or drag it onto an arcane slot, to put it in. Close this to see mods again.</div>
+  </div>`;
+}
+function putArcane(b, name) {
+  checkpoint();
+  const err = addToBuild(b, { kind: 'arcane', name });
+  if (err) {
+    toast(err);
+    return render();
+  }
+  ui.buildSel = { id: b.id, key: `a${b.arcanes.length - 1}` };
+  buildSave(`Added ${name}`, true);
+}
+ACTIONS['coll-arc'] = (el, e) => {
+  const b = buildOf(el);
+  if (e?.detail !== 0 && !isDouble(`arc:${b.id}:${el.dataset.arc}`)) {
+    ui.collPick = { id: b.id, name: el.dataset.arc };
+    return render();
+  }
+  ui.collPick = null;
+  putArcane(b, el.dataset.arc);
+};
 
 // The upgrade screen as the game lays it out: capacity and stats on the left, aura (or stance) and
 // exilus over the middle of the eight slots, arcanes on the right.
@@ -2097,9 +2152,9 @@ ACTIONS['build-select'] = (el, e) => {
 };
 // Dragging a mod onto another slot of the same build moves it there, or swaps the two.
 view.addEventListener('dragstart', (e) => {
-  const el = e.target.closest?.('.mod-card[draggable]');
+  const el = e.target.closest?.('.mod-card[draggable], .arc-card[draggable]');
   if (!el) return;
-  e.dataTransfer.setData('text/plain', JSON.stringify({ id: buildOf(el)?.id, key: el.dataset.key, add: el.dataset.add }));
+  e.dataTransfer.setData('text/plain', JSON.stringify({ id: buildOf(el)?.id, key: el.dataset.key, add: el.dataset.add, arc: el.dataset.arc }));
   e.dataTransfer.effectAllowed = 'move';
 });
 view.addEventListener('dragover', (e) => {
@@ -2120,6 +2175,15 @@ view.addEventListener('drop', (e) => {
   const b = buildOf(t);
   if (!src || !b || b.id !== src.id) return render();
   const to = t.dataset.slotDrop;
+  // Arcanes only go in arcane slots, and mods never do.
+  if (src.arc) {
+    if (to[0] !== 'a') return render();
+    return putArcane(b, src.arc);
+  }
+  if (to[0] === 'a') {
+    toast('Only arcanes go in the arcane slots');
+    return render();
+  }
   if (to === 'coll') {
     if (src.add || !modAt(b, src.key)) return render();
     return removeFromBuild(b, modAt(b, src.key).name);
