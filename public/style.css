@@ -473,3 +473,13 @@ details.note > summary { cursor: pointer; }
 .arc-card.picked { outline: 2px solid var(--gold); outline-offset: 2px; }
 .arc-card .arc-art { width: 64px; height: 64px; }
 .arc-card .arc-name { font-size: 12px; line-height: 1.2; }
+
+/* Arcanes tab */
+.arc-coll { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.arc-item { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); text-align: center; }
+.arc-item.missing .arc-art img { filter: grayscale(0.9) brightness(0.6); }
+.arc-item .arc-art { width: 72px; height: 72px; }
+.arc-item .arc-name { font-size: 14px; line-height: 1.2; }
+.arc-ctl { margin-top: 4px; gap: 4px; justify-content: center; }
+.arc-ctl input { width: 64px; text-align: center; }
+.me-hint { margin-left: 6px; text-transform: none; letter-spacing: 0; color: var(--muted); cursor: help; }
