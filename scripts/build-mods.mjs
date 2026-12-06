@@ -8,6 +8,7 @@
 //                      d: best drop sources }
 //   arcanes: name -> { t: type, r: rarity (C U R L, C when unknown), max: max rank, w, d }
 //   every mod, arcane and item also has i: its image path under PublicExport (or null)
+//   arcanes also keep s: the text at each rank (lines deduplicated), for the hover zoom
 //   img:     { sets: prime set -> image path, resources: resource -> image path, shards: "Crimson" or
 //            "Tauforged Crimson" -> image path, misc: Forma, Orokin Reactor, Orokin Catalyst -> image path }
 //            for the Wishlist, Resources and Builds
@@ -182,7 +183,7 @@ async function main() {
   for (const a of pick(load('Arcanes.json'))) {
     // levelStats has one entry per rank including rank 0. A few records lack it: those are rank 5.
     const ranks = a.levelStats?.length ? a.levelStats.length - 1 : 5;
-    arcanes[a.name] = { t: (a.type ?? 'Arcane').replace(/ Arcane$/, ''), r: RARITY[a.rarity] ?? 'C', max: ranks, i: img('arcanes', a), w: a.wikiaUrl ?? null, d: bestDrops(a) };
+    arcanes[a.name] = { t: (a.type ?? 'Arcane').replace(/ Arcane$/, ''), r: RARITY[a.rarity] ?? 'C', max: ranks, i: img('arcanes', a), w: a.wikiaUrl ?? null, d: bestDrops(a), s: (a.levelStats ?? []).map((l) => [...new Set((l.stats ?? []).join('\n').replace(/\\n/g, '\n').split('\n'))].join('\n')) };
   }
 
   // Frames and weapons, with what capacity and stats need. Base stats are at max rank.

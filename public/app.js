@@ -73,14 +73,34 @@ function toast(msg, undoable = false) {
 // or in some in-app browsers). confirm() then answers Cancel at once without showing anything, so
 // the button seems dead. An answer faster than anyone can click means the dialog was blocked:
 // say so, and return null so callers can tell it apart from a real Cancel.
-function ask(message) {
-  const start = performance.now();
-  const ok = confirm(message);
-  if (!ok && performance.now() - start < 40) {
-    toast('Your browser blocked the confirmation dialog. Close this tab and open the site again to allow it.');
-    return null;
-  }
-  return ok;
+// Confirmations use the site's own dialog, not the browser's (Danilo, 2026-12-06): a box over the
+// page with the question and two buttons. Resolves true for the confirm button, false for Cancel,
+// Escape or a click outside. Options: ok (the confirm button's words), cancel, danger (red button).
+function ask(message, { ok = 'OK', cancel = 'Cancel', danger = false } = {}) {
+  return new Promise((resolve) => {
+    const back = document.createElement('div');
+    back.className = 'ask-back';
+    back.innerHTML = `<div class="ask-box" role="alertdialog" aria-modal="true" aria-labelledby="ask-msg">
+      <p id="ask-msg">${esc(message).replace(/\n/g, '<br>')}</p>
+      <div class="ask-btns"><button type="button" data-a="no">${esc(cancel)}</button><button type="button" data-a="yes" class="${danger ? 'danger-solid' : 'primary'}">${esc(ok)}</button></div>
+    </div>`;
+    const done = (v) => {
+      removeEventListener('keydown', key, true);
+      back.remove();
+      resolve(v);
+    };
+    const key = (e) => {
+      if (e.key === 'Escape') (e.preventDefault(), done(false));
+      if (e.key === 'Enter') (e.preventDefault(), done(true));
+    };
+    back.addEventListener('click', (e) => {
+      if (e.target === back || e.target.dataset.a === 'no') done(false);
+      else if (e.target.dataset.a === 'yes') done(true);
+    });
+    addEventListener('keydown', key, true);
+    document.body.append(back);
+    back.querySelector('[data-a=yes]').focus();
+  });
 }
 
 // ---- State -----------------------------------------------------------------
@@ -507,11 +527,11 @@ INPUTS['relic-q'] = (el) => {
   ui.relics.q = el.value;
   render();
 };
-ACTIONS['relics-remove-shown'] = () => {
+ACTIONS['relics-remove-shown'] = async () => {
   const names = relicsShown();
   const f = ui.relics;
   const what = f.q || f.era || f.filter !== 'all' ? `the ${names.length} relics matching your filters` : `all ${names.length} relics`;
-  if (!names.length || !ask(`Remove ${what} from your vault? You can undo this.`)) return;
+  if (!names.length || !(await ask(`Remove ${what} from your vault? You can undo this.`))) return;
   checkpoint();
   for (const r of names) delete state.relics[r];
   save(`Removed ${names.length} relics`, true);
@@ -683,10 +703,10 @@ CHANGES['parts-type'] = (el) => {
   ui.parts.type = el.value;
   render();
 };
-ACTIONS['parts-remove-shown'] = () => {
+ACTIONS['parts-remove-shown'] = async () => {
   const names = partsShown();
   const what = ui.parts.q || ui.parts.type ? `the ${names.length} part kinds matching your filters` : `all ${names.length} part kinds`;
-  if (!names.length || !ask(`Remove ${what} from your vault? You can undo this.`)) return;
+  if (!names.length || !(await ask(`Remove ${what} from your vault? You can undo this.`))) return;
   checkpoint();
   for (const p of names) delete state.parts[p];
   save(`Removed ${names.length} part kinds`, true);
@@ -979,9 +999,9 @@ ACTIONS['wish-remove'] = (el) => {
   save(`Removed ${el.dataset.set} from your wishlist`, true);
   render();
 };
-ACTIONS['wish-remove-shown'] = (el) => {
+ACTIONS['wish-remove-shown'] = async (el) => {
   const sets = JSON.parse(el.dataset.sets);
-  if (!ask(`Remove ${sets.length} set${sets.length === 1 ? '' : 's'} from your wishlist? You can undo this.`)) return;
+  if (!(await ask(`Remove ${sets.length} set${sets.length === 1 ? '' : 's'} from your wishlist? You can undo this.`))) return;
   checkpoint();
   state.wishlist = state.wishlist.filter((s) => !sets.includes(s));
   save(`Removed ${sets.length} sets from your wishlist`, true);
@@ -1491,7 +1511,11 @@ const imgUrl = (path) => (path && MODS?.imageBase ? MODS.imageBase + path : null
 // An arcane as the game shows it: its icon over the base in its rarity's colour (the bases are DE's,
 // from public/img/arcanes, the fourth committed exception, see CLAUDE.md).
 const ARC_BASE = { C: 'common', U: 'uncommon', R: 'rare', L: 'legendary' };
-const arcFig = (info, cls = '') => `<span class="arc-fig b-${ARC_BASE[info?.r] ?? 'common'}${cls ? ` ${cls}` : ''}">${artImg(info?.i, 'arc-ico')}</span>`;
+// The arcane's name from its record, so every figure can carry it for the hover zoom.
+let arcNames = null;
+const arcNameOf = (info) => (arcNames ??= new Map(Object.entries(MODS?.arcanes ?? {}).map(([k, v]) => [v, k]))).get(info);
+const arcFig = (info, cls = '') =>
+  `<span class="arc-fig b-${ARC_BASE[info?.r] ?? 'common'}${cls ? ` ${cls}` : ''}"${arcNameOf(info) ? ` data-arc="${esc(arcNameOf(info))}"` : ''}>${artImg(info?.i, 'arc-ico')}</span>`;
 const artImg = (path, cls = '') =>
   imgUrl(path) ? `<img class="${cls}" src="${esc(imgUrl(path))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
 
@@ -1566,7 +1590,45 @@ document.body.append(zoomEl);
 let zoomFor = null;
 let zoomTimer = null;
 const canHover = matchMedia('(hover: hover) and (pointer: fine)');
+// An arcane zooms the same way: large on its base, its text at your rank (max when you have none),
+// your copies and the market price.
+function showArcZoom(fig) {
+  const name = fig.dataset.arc;
+  const info = MODS?.arcanes[name];
+  if (!info) return;
+  const have = state.arcanes[name] ?? 0;
+  const rank = have ? Math.min(arcaneRankOf(have), info.max) : info.max;
+  const p = ARCPRICES?.[name];
+  const price = (e) => (e ? e.sell ?? e.sellMed : null);
+  const market = p ? [price(p.r0) != null && `${fmtP(price(p.r0))} unranked`, price(p.top) != null && `${fmtP(price(p.top))} maxed`].filter(Boolean).join(' · ') : '';
+  const text = info.s?.[rank] ?? info.s?.at(-1) ?? '';
+  zoomEl.innerHTML = `<div class="arc-zoom">
+      ${arcFig(info, 'arc-big')}
+      <b class="az-name">${esc(name)}</b>
+      ${diamonds(rank, 0, info.max)}
+      <div class="az-text">${esc(text).replace(/\n/g, '<br>')}</div>
+      <div class="az-rank small muted">at rank ${rank}</div>
+    </div>
+    <div class="zoom-info">
+      <div>${RARITY_NAME[info.r] ?? ''} ${esc(info.t)} arcane · max R${info.max}</div>
+      <div>${have ? `You have ${fmtNum(have)} cop${have === 1 ? 'y' : 'ies'}, rank ${Math.min(arcaneRankOf(have), info.max)}` : '<span class="miss">Not in your arcanes</span>'}</div>
+      ${market ? `<div>Market: ${market}</div>` : ''}
+    </div>`;
+  placeZoom(fig);
+}
+function placeZoom(card) {
+  zoomEl.hidden = false;
+  const r = card.getBoundingClientRect();
+  const w = zoomEl.offsetWidth;
+  const h = zoomEl.offsetHeight;
+  // Centered over the card, as the game expands a mod in place, kept inside the window.
+  const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
+  const top = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), innerHeight - h - 8);
+  zoomEl.style.left = `${left}px`;
+  zoomEl.style.top = `${top}px`;
+}
 function showZoom(card) {
+  if (card.dataset.arc) return showArcZoom(card);
   const name = card.dataset.mod;
   const info = MODS?.mods[name];
   if (!info) return;
@@ -1582,15 +1644,7 @@ function showZoom(card) {
       <div>${have == null ? '<span class="miss">Not in your mods</span>' : `Your copy R${have}${state.modSpares[name] ? ` + ${state.modSpares[name]} spare` : ''}`}${target != null && target !== have ? ` · shown at R${target}` : ''}</div>
       ${market ? `<div>Market: ${market}</div>` : ''}
     </div>`;
-  zoomEl.hidden = false;
-  const r = card.getBoundingClientRect();
-  const w = zoomEl.offsetWidth;
-  const h = zoomEl.offsetHeight;
-  // Centered over the card, as the game expands a mod in place, kept inside the window.
-  const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
-  const top = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), innerHeight - h - 8);
-  zoomEl.style.left = `${left}px`;
-  zoomEl.style.top = `${top}px`;
+  placeZoom(card);
 }
 function hideZoom() {
   clearTimeout(zoomTimer);
@@ -1599,7 +1653,7 @@ function hideZoom() {
 }
 view.addEventListener('mouseover', (e) => {
   if (!canHover.matches) return;
-  const card = e.target.closest?.('.mod-card[data-mod]');
+  const card = e.target.closest?.('.mod-card[data-mod], .arc-fig[data-arc]');
   if (card === zoomFor) return;
   hideZoom();
   if (!card) return;
@@ -2065,7 +2119,8 @@ function applyModList(text) {
 // builds using it, and a labelled Remove. A mod you do not own gets I have it and where to find it.
 function modCtl(n, info, have, uses) {
   const nm = esc(n);
-  const usedBy = uses ? `<div class="mod-uses" title="${esc(uses.builds.join(', '))}">Used by ${esc(uses.builds.join(', '))}${uses.rank > (have ?? -1) ? ` · wants R${uses.rank}` : ''}</div>` : '';
+  // Always one line, empty when no build uses it, so every card's controls sit at the same height.
+  const usedBy = `<div class="mod-uses"${uses ? ` title="${esc(uses.builds.join(', '))}"` : ''}>${uses ? `Used by ${esc(uses.builds.join(', '))}${uses.rank > (have ?? -1) ? ` · wants R${uses.rank}` : ''}` : '&nbsp;'}</div>`;
   if (have == null)
     return `${usedBy}<div class="mod-ctl not-owned">
       <button class="small primary" data-action="mod-got" data-name="${nm}">I have it</button>
@@ -2109,8 +2164,8 @@ ACTIONS['mod-max'] = (el) => {
   state.mods[el.dataset.name] = MODS.mods[el.dataset.name].max;
   buildSave(`${el.dataset.name}: max rank`);
 };
-ACTIONS['mod-forget'] = (el) => {
-  if (!ask(`Remove ${el.dataset.name} from your mods? Its rank and spare copies go too.`)) return;
+ACTIONS['mod-forget'] = async (el) => {
+  if (!(await ask(`Remove ${el.dataset.name} from your mods? Its rank and spare copies go too.`, { ok: 'Remove', danger: true }))) return;
   checkpoint();
   delete state.mods[el.dataset.name];
   delete state.modSpares[el.dataset.name];
@@ -2173,7 +2228,7 @@ function arcanesView() {
                 <b class="arc-name">${nm}</b>
                 <span class="small muted">${esc(info.t)} · max R${info.max}</span>
                 ${diamonds(rank, uses ? info.max : 0, info.max)}
-                ${uses ? `<div class="mod-uses" title="${esc(uses.builds.join(', '))}">Used by ${esc(uses.builds.join(', '))}${short ? ` · ${fmtNum(short)} short` : ''}</div>` : ''}
+                <div class="mod-uses"${uses ? ` title="${esc(uses.builds.join(', '))}"` : ''}>${uses ? `Used by ${esc(uses.builds.join(', '))}${short ? ` · ${fmtNum(short)} short` : ''}` : '&nbsp;'}</div>
                 ${
                   have
                     ? `<div class="mod-ctl"><div class="stepper" title="Copies you own: ${arcaneCopies(info.max)} make a max rank one">
@@ -2213,8 +2268,8 @@ ACTIONS['arc-step'] = (el) => {
   setArcane(el.dataset.name, (state.arcanes[el.dataset.name] ?? 0) + Number(el.dataset.d));
   buildSave();
 };
-ACTIONS['arc-forget'] = (el) => {
-  if (!ask(`Remove ${el.dataset.name} from your arcanes? All its copies go.`)) return;
+ACTIONS['arc-forget'] = async (el) => {
+  if (!(await ask(`Remove ${el.dataset.name} from your arcanes? All its copies go.`, { ok: 'Remove', danger: true }))) return;
   checkpoint();
   setArcane(el.dataset.name, 0);
   buildSave(`${el.dataset.name} removed from your arcanes`, true);
@@ -2427,9 +2482,9 @@ FORMS['build-new'] = (form, fd) => {
   (ui.buildTab ??= {})[item] = id;
   buildSave(`New build for ${item}`);
 };
-ACTIONS['build-remove'] = (el) => {
+ACTIONS['build-remove'] = async (el) => {
   const b = buildOf(el);
-  if (!b || !ask(`Delete the build ${buildLabel(b)}? Your mods stay in your collection.`)) return;
+  if (!b || !(await ask(`Delete the build ${buildLabel(b)}? Your mods stay in your collection.`, { ok: 'Delete build', danger: true }))) return;
   checkpoint();
   state.builds = state.builds.filter((x) => x !== b);
   buildSave(`Deleted ${buildLabel(b)}`, true);
@@ -3208,10 +3263,10 @@ CHANGES['mastery-toggle'] = (el) => {
   save();
   render();
 };
-ACTIONS['mastery-bulk'] = (el) => {
+ACTIONS['mastery-bulk'] = async (el) => {
   const shown = masteryShown();
   const on = el.dataset.value === '1';
-  if (!ask(`${on ? 'Mark' : 'Unmark'} all ${shown.length} items matching your filters as ${on ? '' : 'not '}mastered? This includes the ones not on screen yet.`)) return;
+  if (!(await ask(`${on ? 'Mark' : 'Unmark'} all ${shown.length} items matching your filters as ${on ? '' : 'not '}mastered? This includes the ones not on screen yet.`))) return;
   checkpoint();
   for (const m of shown) {
     if (on) state.mastered[m.id] = true;
@@ -4399,7 +4454,7 @@ CHANGES.import = async (el) => {
   try {
     const raw = JSON.parse(await file.text());
     if (!raw || typeof raw !== 'object' || raw.v !== 1) throw new Error('not a Loki’s Vault backup');
-    if (!ask('Replace everything in this browser with this backup?')) return;
+    if (!(await ask('Replace everything in this browser with this backup?'))) return;
     checkpoint();
     state = sanitize(raw);
     save('Backup imported', true);
@@ -4408,9 +4463,9 @@ CHANGES.import = async (el) => {
     toast(`Import failed: ${err.message}`);
   }
 };
-ACTIONS.reset = () => {
+ACTIONS.reset = async () => {
   const where = sync?.token ? 'in this browser and, through sync, on your other devices' : 'in this browser';
-  if (!ask(`Delete every relic, part, wishlist set and mastery mark stored ${where}? Export a backup first if unsure.`)) return;
+  if (!(await ask(`Delete every relic, part, wishlist set and mastery mark stored ${where}? Export a backup first if unsure.`))) return;
   checkpoint();
   state = emptyState();
   save('Vault reset', true);
@@ -4603,9 +4658,9 @@ FORMS['sync-connect'] = async (form, fd) => {
     sync = { token, gistId, at: null };
     if (gistId) {
       const remote = await gistVault(await gh(`/gists/${gistId}`));
-      // null when the browser blocked the dialog: then nothing is uploaded or replaced.
-      const choice = remote && !isEmptyVault(state) ? ask(`Your Gist already has a vault, saved ${new Date(Number(remote.savedAt) || 0).toLocaleString('en')}.\n\nOK: load it into this browser (the data here is kept as a restorable copy).\nCancel: keep this browser's data and upload it to the Gist.`) : true;
-      if (choice === null) throw new Error('your browser blocked the dialog asking which vault to keep, nothing was changed. Close this tab and open the site again to allow it');
+      const choice = remote && !isEmptyVault(state)
+        ? await ask(`Your Gist already has a vault, saved ${new Date(Number(remote.savedAt) || 0).toLocaleString('en')}. Load it into this browser (the data here is kept as a restorable copy), or keep this browser's data and upload it to the Gist?`, { ok: 'Load the Gist', cancel: 'Keep this browser' })
+        : true;
       const useRemote = Boolean(remote) && choice;
       if (useRemote) adoptRemote(remote);
       else {
@@ -4625,16 +4680,16 @@ FORMS['sync-connect'] = async (form, fd) => {
   render();
 };
 ACTIONS['sync-now'] = () => syncNow({ quiet: false });
-ACTIONS['sync-off'] = () => {
-  if (!ask('Disconnect this browser? Your data stays here and in the Gist, only the token is removed from this browser.')) return;
+ACTIONS['sync-off'] = async () => {
+  if (!(await ask('Disconnect this browser? Your data stays here and in the Gist, only the token is removed from this browser.'))) return;
   sync = null;
   writeJson(SYNC_KEY, null);
   toast('Disconnected');
   render();
 };
-ACTIONS['sync-restore'] = () => {
+ACTIONS['sync-restore'] = async () => {
   const prev = readJson(BEFORE_SYNC_KEY);
-  if (!prev || !ask('Replace the current data with the copy this browser had before the last download from your Gist?')) return;
+  if (!prev || !(await ask('Replace the current data with the copy this browser had before the last download from your Gist?'))) return;
   state = sanitize(prev);
   writeJson(BEFORE_SYNC_KEY, null);
   save('Previous copy restored');
@@ -4766,8 +4821,8 @@ ACTIONS['prices-token-setup'] = () => {
   priceRun.setup = true;
   render();
 };
-ACTIONS['prices-token-forget'] = () => {
-  if (!ask('Forget the GitHub token for Refresh prices on this browser?')) return;
+ACTIONS['prices-token-forget'] = async () => {
+  if (!(await ask('Forget the GitHub token for Refresh prices on this browser?'))) return;
   writeJson(ACTIONS_KEY, null);
   Object.assign(priceRun, { token: null, setup: false, error: '', note: '' });
   render();
