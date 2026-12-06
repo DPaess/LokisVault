@@ -193,6 +193,17 @@ function sanitize(raw) {
     const by = cleanSpares(v, MODS?.arcanes[name]?.max ?? 5);
     if (by) s.arcSpares[name] = by;
   }
+  // Your copy is your highest ranked one (it is what the cards show and what builds use): a spare
+  // ranked above it trades places with it.
+  for (const [own, spares] of [[s.mods, s.modSpares], [s.arcanes, s.arcSpares]])
+    for (const [name, by] of Object.entries(spares)) {
+      const top = Math.max(...Object.keys(by).map(Number));
+      if (own[name] != null && top <= own[name]) continue;
+      if (own[name] != null) by[own[name]] = (by[own[name]] ?? 0) + 1;
+      own[name] = top;
+      if (!(by[top] -= 1)) delete by[top];
+      if (!Object.keys(by).length) delete spares[name];
+    }
   for (const k of ['endo', 'credits']) if (Number(raw.wallet?.[k]) > 0) s.wallet[k] = Math.floor(Number(raw.wallet[k]));
   s.wishlist = [...new Set((Array.isArray(raw.wishlist) ? raw.wishlist : []).filter((n) => DATA.sets[n]))];
   for (const [id, v] of Object.entries(raw.mastered ?? {})) if (v) s.mastered[id] = true;
@@ -2136,16 +2147,50 @@ ACTIONS['cards-style'] = (el) => {
   buildSave();
 };
 
+// Filter A, Danilo's pick on 2026-12-06: the main category as tabs with counts over the list, like
+// the game's category tabs, and one bar under them: search, the yes or no filters as chips, Sort.
+// They call the tab's own CHANGES handler with what a select or checkbox would have sent.
+function catTabs(change, key, cur, entries, total) {
+  return `<div class="cat-tabs" role="tablist">${[['', 'All', total], ...entries]
+    .map(([v, l, n]) => `<button type="button" role="tab" aria-selected="${cur === v}" class="${cur === v ? 'on' : ''}" data-action="cat-pick" data-change="${change}" data-key="${key}" data-value="${esc(v)}">${esc(l)}<b>${n}</b></button>`)
+    .join('')}</div>`;
+}
+ACTIONS['cat-pick'] = (el) => CHANGES[el.dataset.change]({ dataset: { key: el.dataset.key }, value: el.dataset.value, type: 'select-one' });
+const chipToggle = (change, key, on, label, title = '') =>
+  `<button type="button" class="chip-t${on ? ' on' : ''}" aria-pressed="${!!on}" data-action="chip-toggle" data-change="${change}" data-key="${key}" data-on="${on ? 1 : ''}"${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
+ACTIONS['chip-toggle'] = (el) => CHANGES[el.dataset.change]({ dataset: { key: el.dataset.key }, type: 'checkbox', checked: !el.dataset.on });
+const sortField = (change, key, cur, opts) =>
+  `<label class="field">Sort<select data-change="${change}" data-key="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+// Counts per category for the tabs, from the list as filtered by everything but the category.
+const countBy = (list, keyOf) => list.reduce((m, x) => m.set(keyOf(x), (m.get(keyOf(x)) ?? 0) + 1), new Map());
+const hasSpares = (kind, n) => Object.keys(sparesOf(kind, n)).length > 0;
+// Sort orders shared by the Mods and Arcanes collections.
+const RARITY_ORDER = { L: 0, R: 1, U: 2, C: 3 };
+function collSort(kind, f) {
+  const info = (n) => (kind === 'arc' ? MODS.arcanes : MODS.mods)[n];
+  const rank = (n) => (kind === 'arc' ? arcRank(n) : modRank(n)) ?? null;
+  const owned = (a, b) => (rank(a) == null) - (rank(b) == null);
+  const by = {
+    name: (a, b) => owned(a, b) || a.localeCompare(b),
+    rank: (a, b) => owned(a, b) || (rank(b) ?? -1) - (rank(a) ?? -1) || a.localeCompare(b),
+    rarity: (a, b) => owned(a, b) || (RARITY_ORDER[info(a)?.r] ?? 9) - (RARITY_ORDER[info(b)?.r] ?? 9) || a.localeCompare(b),
+    drain: (a, b) => owned(a, b) || (info(b)?.dr ?? 0) - (info(a)?.dr ?? 0) || a.localeCompare(b),
+  };
+  return by[f.sort] ?? by.name;
+}
+
 const MOD_GROUPS = ['Warframe', 'Primary', 'Shotgun', 'Secondary', 'Melee', 'Stance'];
 // Every mod you own, and the ones your builds still need, as cards.
 function modsCollection() {
-  const f = (ui.mods ??= { q: '', type: '', need: false });
+  const f = (ui.mods ??= { q: '', type: '', need: false, sort: 'name' });
   const need = buildNeeds().mods;
   const q = norm(f.q);
-  const names = [...new Set([...Object.keys(state.mods), ...need.keys()])]
+  const pool = [...new Set([...Object.keys(state.mods), ...need.keys()])]
     .filter((n) => MODS.mods[n])
-    .filter((n) => matches('mod', n, q) && (!f.type || MODS.mods[n].t === f.type) && (!f.need || need.has(n)))
-    .sort((a, b) => (modRank(a) == null) - (modRank(b) == null) || a.localeCompare(b));
+    .filter((n) => matches('mod', n, q) && (!f.need || need.has(n)) && (!f.notmax || (modRank(n) != null && modRank(n) < MODS.mods[n].max)) && (!f.spares || hasSpares('mod', n)));
+  const counts = countBy(pool, (n) => MODS.mods[n].t);
+  const tabs = [...counts.keys()].sort((x, y) => (MOD_GROUPS.indexOf(x) + 1 || 99) - (MOD_GROUPS.indexOf(y) + 1 || 99) || x.localeCompare(y)).map((t) => [t, t, counts.get(t)]);
+  const names = pool.filter((n) => !f.type || MODS.mods[n].t === f.type).sort(collSort('mod', f));
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
   const pg = page('mods', names, f);
   const owned = Object.keys(state.mods).length;
@@ -2156,12 +2201,15 @@ function modsCollection() {
       <button class="primary">Add</button>
     </form>
     <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="mods">Paste it in Data</a>.</p>
+    ${catTabs('mods-filter', 'type', f.type ?? '', tabs, pool.length)}
     <div class="toolbar">
       ${searchSuggest(`<input class="grow" type="search" placeholder="Search name or effect, e.g. duration" value="${esc(f.q)}" data-input="mods-q" data-focus="mods-q" autocomplete="off">`, [...names, ...STAT_TERMS], f.q)}
-      <label class="field">Type<select data-change="mods-filter" data-key="type">${opt('', 'All', f.type)}${MOD_GROUPS.map((t) => opt(t, t, f.type)).join('')}</select></label>
-      <label class="row small"><input type="checkbox" data-change="mods-filter" data-key="need" ${f.need ? 'checked' : ''}> Used by my builds</label>
+      ${chipToggle('mods-filter', 'need', f.need, 'Used by my builds')}
+      ${chipToggle('mods-filter', 'notmax', f.notmax, 'Not maxed')}
+      ${chipToggle('mods-filter', 'spares', f.spares, 'Has spares')}
+      ${sortField('mods-filter', 'sort', f.sort ?? 'name', [['name', 'Name'], ['rank', 'Rank'], ['rarity', 'Rarity'], ['drain', 'Drain']])}
       ${cardsSwitch()}
-      <span class="muted small">${owned} owned · ${names.length} shown</span>
+      <span class="muted small tb-count">${owned} owned · ${names.length} shown</span>
     </div>
     ${
       names.length
@@ -2356,14 +2404,15 @@ const arcaneNeeds = () => {
 };
 const ARC_GROUPS = ['Warframe', 'Primary', 'Shotgun', 'Bow', 'Secondary', 'Melee', 'Operator', 'Amp', 'Kitgun', 'Zaw'];
 function arcanesView() {
-  const f = (ui.arcs ??= { q: '', type: '', need: false });
+  const f = (ui.arcs ??= { q: '', type: '', need: false, sort: 'name' });
   const need = arcaneNeeds();
   const q = norm(f.q);
-  const names = [...new Set([...Object.keys(state.arcanes), ...need.keys()])]
+  const pool = [...new Set([...Object.keys(state.arcanes), ...need.keys()])]
     .filter((n) => MODS.arcanes[n])
-    .filter((n) => matches('arc', n, q) && (!f.type || MODS.arcanes[n].t === f.type) && (!f.need || need.has(n)))
-    .sort((a, b) => (state.arcanes[a] == null) - (state.arcanes[b] == null) || a.localeCompare(b));
-  const types = [...new Set(Object.values(MODS.arcanes).map((a) => a.t))].sort((x, y) => (ARC_GROUPS.indexOf(x) + 1 || 99) - (ARC_GROUPS.indexOf(y) + 1 || 99) || x.localeCompare(y));
+    .filter((n) => matches('arc', n, q) && (!f.need || need.has(n)) && (!f.notmax || (arcRank(n) != null && arcRank(n) < MODS.arcanes[n].max)) && (!f.spares || hasSpares('arc', n)));
+  const counts = countBy(pool, (n) => MODS.arcanes[n].t);
+  const tabs = [...counts.keys()].sort((x, y) => (ARC_GROUPS.indexOf(x) + 1 || 99) - (ARC_GROUPS.indexOf(y) + 1 || 99) || x.localeCompare(y)).map((t) => [t, t, counts.get(t)]);
+  const names = pool.filter((n) => !f.type || MODS.arcanes[n].t === f.type).sort(collSort('arc', f));
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
   const pg = page('arcs', names, f);
   const owned = Object.keys(state.arcanes).length;
@@ -2374,11 +2423,14 @@ function arcanesView() {
       <button class="primary">Add</button>
     </form>
     <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="arcanes">Paste it in Data</a>.</p>
+    ${catTabs('arcs-filter', 'type', f.type ?? '', tabs, pool.length)}
     <div class="toolbar">
       ${searchSuggest(`<input class="grow" type="search" placeholder="Search name or effect, e.g. energy" value="${esc(f.q)}" data-input="arcs-q" data-focus="arcs-q" autocomplete="off">`, [...names, ...STAT_TERMS], f.q)}
-      <label class="field">Type<select data-change="arcs-filter" data-key="type">${opt('', 'All', f.type)}${types.map((t) => opt(t, t, f.type)).join('')}</select></label>
-      <label class="row small"><input type="checkbox" data-change="arcs-filter" data-key="need" ${f.need ? 'checked' : ''}> Used by my builds</label>
-      <span class="muted small">${owned} owned · ${names.length} shown</span>
+      ${chipToggle('arcs-filter', 'need', f.need, 'Used by my builds')}
+      ${chipToggle('arcs-filter', 'notmax', f.notmax, 'Not maxed')}
+      ${chipToggle('arcs-filter', 'spares', f.spares, 'Has spares')}
+      ${sortField('arcs-filter', 'sort', f.sort ?? 'name', [['name', 'Name'], ['rank', 'Rank'], ['rarity', 'Rarity']])}
+      <span class="muted small tb-count">${owned} owned · ${names.length} shown</span>
     </div>
     ${
       names.length

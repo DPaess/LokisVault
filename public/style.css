@@ -712,3 +712,16 @@ select option:checked { background: #2a3140; }
 .where .get .best.w-crack { background: #e8c069; }
 .where .get .best.w-farm { background: #6fc3ff; }
 .where .get .best.w-relics { background: #c79bff; }
+/* Filter A (Danilo, 2026-12-06): category tabs with counts over a list, like the game's, and chips for
+   yes or no filters in the bar under them */
+.cat-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 4px 0 12px; overflow-x: auto; scrollbar-width: none; }
+.cat-tabs::-webkit-scrollbar { display: none; }
+.cat-tabs button { flex: 0 0 auto; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; color: var(--muted); font-size: 13px; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.cat-tabs button:hover { color: var(--text); }
+.cat-tabs button.on { color: var(--gold); border-bottom-color: var(--gold); }
+.cat-tabs button b { font-weight: 400; opacity: .6; margin-left: 6px; font-size: 11px; }
+.chip-t { height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line); background: none; color: var(--text); font-size: 13px; white-space: nowrap; }
+.chip-t:hover { border-color: rgba(217,181,106,.5); }
+.chip-t.on { border-color: var(--gold); color: var(--gold); background: rgba(217,181,106,.1); }
+.chip-t.on::before { content: '✓ '; }
+.toolbar .tb-count { margin-left: auto; }
