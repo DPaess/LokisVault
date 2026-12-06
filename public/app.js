@@ -733,6 +733,18 @@ const restOf = (r, part) =>
 const cracksFor = (q, goal) => (q >= 1 ? 1 : Math.max(1, Math.ceil(Math.log(goal) / Math.log(1 - q))));
 function getChoice(part) {
   const ctx = (wishCtx ??= wishContext());
+  if (ctx.choices?.has(part)) return ctx.choices.get(part);
+  const c = computeChoice(part, ctx);
+  (ctx.choices ??= new Map()).set(part, c);
+  return c;
+}
+// What to do about a missing part, in one or two words for its row (Danilo, 2026-12-06).
+const GET_WORD = { own: 'Crack yours', part: 'Buy part', relics: 'Buy relics', farm: 'Farm' };
+const getVerdict = (part) => {
+  const k = getChoice(part).best;
+  return k ? `<span class="get-verdict v-${k}">${GET_WORD[k]}</span>` : '';
+};
+function computeChoice(part, ctx) {
   const sure = relicSure();
   let miss = 1;
   let ownedN = 0;
@@ -786,7 +798,7 @@ function getLines(part) {
   if (c.own.n)
     out.push(`<div class="get own">You own <b>${c.own.n}</b> relic${c.own.n > 1 ? 's' : ''} that can drop it: <b>${fmtPct(c.own.chance * 100)}</b> chance from those alone.${c.best === 'own' ? ` That is past ${pc}, so just crack them.` : ' Crack them first.'}</div>`);
   if (c.best === 'own') return out.join('');
-  const mark = (k) => (c.best === k ? '<span class="best">Best</span>' : '');
+  const mark = () => '';
   out.push(`<div class="get${c.best === 'part' ? ' is-best' : ''}">${mark('part')}<b>Buy the part:</b> ${c.partPrice != null ? `${link(marketUrl(part), fmtP(c.partPrice))} on warframe.market` : 'not listed on warframe.market'}</div>`);
   if (c.buy) {
     const b = c.buy;
@@ -831,7 +843,7 @@ function wishCard(set, need) {
     const ok = o >= (need[p.name] ?? p.count);
     return `<div class="part-line">
       <span>${esc(p.name)}</span>
-      <span class="${ok ? 'ok' : 'miss'}">${o} / ${p.count}${(need[p.name] ?? 0) > p.count ? ` <span class="muted small">(${need[p.name]} for all sets)</span>` : ''}</span>
+      <span class="row" style="gap:8px;flex-wrap:nowrap">${ok || !DATA.parts[p.name] || DATA.parts[p.name].built ? '' : getVerdict(p.name)}<span class="${ok ? 'ok' : 'miss'}">${o} / ${p.count}${(need[p.name] ?? 0) > p.count ? ` <span class="muted small">(${need[p.name]} for all sets)</span>` : ''}</span></span>
       ${ok ? '' : `<div class="where">${whereToGet(p.name)}</div>`}
     </div>`;
   });
@@ -907,7 +919,8 @@ VIEWS.wishlist = () => {
     </form>
     <p class="small muted" style="margin:-4px 0 12px">Each missing part compares buying it, buying relics and farming relics, in plat: enough relics to get it with
       <select data-change="relic-sure" aria-label="Certainty">${[80, 90, 95].map((v) => `<option value="${v}"${Math.round(relicSure() * 100) === v ? ' selected' : ''}>${v}%</option>`).join('')}</select>
-      certainty, ${CRACK_MIN} min to open each, and your time at what your best farm earns (Market, Where to farm). Hover a line for its numbers.</p>
+      certainty, ${CRACK_MIN} min to open each, and your time at what your best farm earns (Market, Where to farm). Hover a line for its numbers.<br>
+      Each missing part says what to do: <span class="get-verdict v-farm">Farm</span> its relics and open them, <span class="get-verdict v-relics">Buy relics</span> and open them, <span class="get-verdict v-part">Buy part</span> on warframe.market, or <span class="get-verdict v-own">Crack yours</span> when the relics you own are enough.</p>
     ${
       state.wishlist.length
         ? `<div class="toolbar">
@@ -2584,6 +2597,14 @@ ACTIONS['build-arc-remove'] = (el) => {
 };
 // Archon shards as the game shows them: a row of diamond slots in the shard's colour (gold ring when
 // Tauforged, dim while only planned). Clicking a slot opens a small editor under the row.
+// DE's Tauforged icon is only the glow: it goes over the regular shard, as in the game.
+// Tauforged shards use the wiki's icons in img/shards/ (fifth exception in CLAUDE.md), regular ones
+// load from DE's Public Export.
+const shardImg = (color, tau) => {
+  if (tau) return `<img class="shard-img" src="img/shards/tauforged-${color.toLowerCase()}.png" alt="" loading="lazy">`;
+  const base = MODS.img?.shards?.[color];
+  return base ? artImg(base, 'shard-img') : '';
+};
 const shardSel = (b) => (ui.shardSel?.id === b.id ? ui.shardSel.i : null);
 function shardRow(b, max) {
   const sel = shardSel(b);
@@ -2592,8 +2613,7 @@ function shardRow(b, max) {
     const cls = s ? `sw-${s.color.toLowerCase()}${s.tau ? ' tau' : ''}${s.done ? ' done' : ' planned'}` : 'empty';
     const tip = s ? `${s.tau ? 'Tauforged ' : ''}${s.color}, ${s.done ? 'installed' : 'planned'}` : 'Empty slot: click to plan a shard';
     // DE's own shard icon from the Public Export when there is one, the drawn diamond otherwise.
-    const icon = s ? MODS.img?.shards?.[`${s.tau ? 'Tauforged ' : ''}${s.color}`] : null;
-    return `<button class="shard-slot ${cls}${icon ? ' has-img' : ''}${sel === i ? ' sel' : ''}" data-action="shard-pick" data-i="${i}" title="${esc(tip)}" aria-label="${esc(tip)}">${icon ? artImg(icon, 'shard-img') : ''}<i></i></button>`;
+    return `<button class="shard-slot ${cls}${s && MODS.img?.shards?.[s.color] ? ' has-img' : ''}${sel === i ? ' sel' : ''}" data-action="shard-pick" data-i="${i}" title="${esc(tip)}" aria-label="${esc(tip)}">${s ? shardImg(s.color, s.tau) : ''}<i></i></button>`;
   };
   // Filled slots first, then one empty slot to add to (the rest are shown but wait their turn).
   const n = Math.min(max, b.shards.length + 1);
@@ -2604,8 +2624,8 @@ function shardRow(b, max) {
     const s = b.shards[sel];
     editor = `<div class="shard-editor">
       <div class="row">${SHARDS.map((c) => {
-        const icon = MODS.img?.shards?.[`${s?.tau ? 'Tauforged ' : ''}${c}`];
-        return `<button class="shard-color${s?.color === c ? ' on' : ''}" data-action="shard-set" data-k="color" data-v="${c}">${icon ? artImg(icon, 'shard-sw') : `<i class="sw-${c.toLowerCase()}"></i>`}${c}</button>`;
+        const icon = MODS.img?.shards?.[c];
+        return `<button class="shard-color${s?.color === c ? ' on' : ''}" data-action="shard-set" data-k="color" data-v="${c}">${icon ? `<span class="shard-sw">${shardImg(c, s?.tau)}</span>` : `<i class="sw-${c.toLowerCase()}"></i>`}${c}</button>`;
       }).join('')}</div>
       ${
         s

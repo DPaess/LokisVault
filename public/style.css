@@ -566,7 +566,7 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .shard-slot { position: relative; width: 44px; height: 44px; }
 .shard-slot .shard-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .shard-slot.has-img i { visibility: hidden; }
-.shard-slot.has-img.planned .shard-img { opacity: 0.4; filter: grayscale(0.4); }
+.shard-slot.has-img.planned .shard-img { opacity: 0.55; }
 .shard-slot.has-img.tau i { visibility: visible; background: none !important; opacity: 1; border-color: transparent; box-shadow: none; }
 .shard-slot.has-img.sel { outline: 2px solid #fff; outline-offset: 2px; border-radius: 6px; }
 .shard-slot.has-img.sel i { outline: none; }
@@ -594,3 +594,14 @@ h4 .small { text-transform: none; letter-spacing: 0; font-weight: 400; margin-le
 .where .get:not(.is-best):not(.own) { opacity: 0.75; }
 .where .get .best { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #0f1115; background: #7fd49a; border-radius: 4px; padding: 0 5px; margin-right: 6px; }
 .where .get.own { color: #7fd49a; }
+.shard-slot .shard-img.glow { pointer-events: none; }
+.shard-slot.has-img.tau i { display: none; }
+.shard-color .shard-sw { position: relative; width: 18px; height: 18px; display: inline-block; }
+.shard-color .shard-sw .shard-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* Wishlist: what to do about a missing part */
+.get-verdict { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; white-space: nowrap; color: #0f1115; }
+.get-verdict.v-farm { background: #7fd49a; }
+.get-verdict.v-relics { background: #7fb2ff; }
+.get-verdict.v-part { background: var(--gold); }
+.get-verdict.v-own { background: #b99cff; }
+.where .get.is-best { border-left: 2px solid var(--gold); padding-left: 6px; }
