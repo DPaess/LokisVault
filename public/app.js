@@ -3160,13 +3160,12 @@ VIEWS.resources = () => {
   const rows = names.map((r) => {
     const gap = shortOf(need, r);
     const planets = planetsWith(r);
+    // Four columns (Danilo, 2026-12-06): the planets sit under the name, short or enough under the need.
     return `<tr>
-      <td><div class="row" style="flex-wrap:nowrap">${artImg(MODS?.img?.resources?.[r], 'thumb res-icon')}<span>${esc(r)}</span></div></td>
-      <td><input type="number" min="0" step="1" value="${ownedRes(r)}" data-change="res-count" data-res="${esc(r)}" data-focus="res-${esc(r)}" aria-label="${esc(r)} owned"></td>
-      <td class="num">${fmtNum(need[r] ?? 0)}</td>
-      <td>${gap ? `<span class="badge vault">${fmtNum(gap)}</span>` : need[r] ? '<span class="badge farm">Enough</span>' : '–'}</td>
-      <td class="small muted">${planets.length ? esc(planets.join(', ')) : 'Mission rewards only'}</td>
-      <td><a href="#missions" data-action="res-farm" data-res="${esc(r)}">Where to farm</a></td>
+      <td><div class="row" style="flex-wrap:nowrap">${artImg(MODS?.img?.resources?.[r], 'thumb res-icon')}<span>${esc(r)}<span class="sub">${planets.length ? esc(planets.join(', ')) : 'Mission rewards only'}</span></span></div></td>
+      <td><input class="res-have" type="number" min="0" step="1" value="${ownedRes(r)}" data-change="res-count" data-res="${esc(r)}" data-focus="res-${esc(r)}" aria-label="${esc(r)} owned"></td>
+      <td class="num">${need[r] ? `<b>${fmtNum(need[r])}</b><span class="sub ${gap ? 'miss' : 'ok'}">${gap ? `${fmtNum(gap)} short` : '✓ enough'}</span>` : '<span class="muted">–</span>'}</td>
+      <td class="pad-l"><a class="button small" href="#missions" data-action="res-farm" data-res="${esc(r)}">Where to farm</a></td>
     </tr>`;
   });
   return `
@@ -3176,8 +3175,9 @@ VIEWS.resources = () => {
       ${stat('Wishlist sets', fmtNum(state.wishlist.length))}
     </div>
     ${wanted.length ? '' : '<div class="empty" style="margin-bottom:14px">Add sets to your wishlist to see what they cost.</div>'}
-    <div class="table-wrap"><table>
-      <thead><tr><th>Resource</th><th>Owned</th><th class="num">Needed</th><th>Short</th><th>Planets</th><th></th></tr></thead>
+    <div class="table-wrap"><table class="slim tight res-table">
+      <colgroup><col><col class="c-have"><col class="c-num"><col class="c-farm"></colgroup>
+      <thead><tr><th>Resource</th><th>You have</th><th class="num">Wishlist needs</th><th></th></tr></thead>
       <tbody>${rows.join('')}</tbody>
     </table></div>`;
 };

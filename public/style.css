@@ -812,3 +812,7 @@ table.slim .pad-l { padding-left: 24px; }
   table.slim .pad-l { padding-left: 8px; }
   table.slim .vtag { display: block; width: max-content; margin-bottom: 4px; }
 }
+.res-table col.c-have { width: 130px; } .res-table col.c-farm { width: 160px; }
+.res-table .res-have { width: 110px; text-align: right; }
+table.slim .sub.miss { color: #ff8a8a; } table.slim .sub.ok { color: #7fd49a; }
+@media (max-width: 640px) { .res-table col.c-have { width: 92px; } .res-table .res-have { width: 84px; } .res-table col.c-farm { width: 92px; } }
