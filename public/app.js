@@ -1635,6 +1635,17 @@ const cardsFull = () => state.settings.cards !== 'compact';
 const cardsCls = () => (cardsFull() ? 'cards-full' : 'cards-compact');
 // The text is stored at max rank. Mods scale linearly from rank 0, so a signed number at max rank
 // becomes value × (rank + 1) / (max + 1). Unsigned numbers (20s, 5x) do not change with rank.
+// Search finds a word in the name or in the text, so "duration" or "status" finds mods and arcanes
+// that change it (Danilo, 2026-12-06). Arcanes keep text per rank: the max rank one is searched.
+const findText = (kind, n) => {
+  const info = (kind === 'arc' ? MODS.arcanes : MODS.mods)[n];
+  return norm(`${n} ${kind === 'arc' ? info?.s?.at(-1) ?? '' : (info?.s ?? []).join(' ')} ${info?.t ?? ''}`);
+};
+// Stat words the mod and arcane searches suggest next to names.
+const STAT_TERMS = ['Ability Duration', 'Ability Efficiency', 'Ability Range', 'Ability Strength', 'Health', 'Shield', 'Armor', 'Energy', 'Sprint Speed', 'Parkour Velocity',
+  'Critical Chance', 'Critical Damage', 'Status Chance', 'Status Duration', 'Multishot', 'Fire Rate', 'Attack Speed', 'Reload Speed', 'Magazine Capacity', 'Ammo Maximum', 'Punch Through', 'Accuracy', 'Recoil', 'Range',
+  'Heat', 'Cold', 'Electricity', 'Toxin', 'Impact', 'Puncture', 'Slash', 'Corrosive', 'Radiation', 'Viral', 'Magnetic', 'Gas', 'Blast', 'Combo', 'Finisher', 'Heavy Attack', 'Slide', 'Headshot', 'Energy Orb', 'Health Orb'];
+const matches = (kind, n, q) => !q || findText(kind, n).includes(q);
 function modLines(info, rank) {
   const f = (rank + 1) / (info.max + 1);
   return (info.s ?? []).map((line) =>
@@ -1961,7 +1972,7 @@ function modStrip(b) {
   const q = norm(f.q);
   const used = new Set(b.mods.map((m) => m.name));
   const names = Object.keys(f.all ? MODS.mods : state.mods)
-    .filter((n) => MODS.mods[n] && !used.has(n) && !modMisfit(b, n) && (!sel || fitsSlot(b, n, sel)) && (!q || norm(n).includes(q)) && (!f.stat || modHasStat(n, f.stat)));
+    .filter((n) => MODS.mods[n] && !used.has(n) && !modMisfit(b, n) && (!sel || fitsSlot(b, n, sel)) && matches('mod', n, q) && (!f.stat || modHasStat(n, f.stat)));
   const drain = (n) => Math.abs(MODS.mods[n].dr) + MODS.mods[n].max;
   const by = {
     rank: (x, y) => (modRank(y) ?? -1) - (modRank(x) ?? -1) || x.localeCompare(y),
@@ -1974,7 +1985,7 @@ function modStrip(b) {
   const id = esc(b.id);
   return `<div class="mod-strip ${cardsCls()}" data-slot-drop="coll">
     <div class="toolbar strip-bar">
-      ${searchSuggest(`<input type="search" class="grow" placeholder="Search" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search mods for this build" autocomplete="off">`, names, f.q)}
+      ${searchSuggest(`<input type="search" class="grow" placeholder="Search" value="${esc(f.q)}" data-input="coll-q" data-focus="coll-q:${id}" aria-label="Search mods for this build" autocomplete="off">`, [...names, ...STAT_TERMS], f.q)}
       ${sel && sel[0] !== 'n' ? `<button type="button" class="small primary" data-action="build-deselect" title="Show mods for every slot">${esc(slotName(b, sel))} only ✕</button>` : ''}
       <div class="seg">${[[false, 'My mods'], [true, 'All mods']]
         .map(([v, l]) => `<button type="button" class="small${f.all === v ? ' primary' : ''}" data-action="coll-all" data-all="${v ? 1 : ''}">${l}</button>`)
@@ -2001,7 +2012,7 @@ function arcaneStrip(b, f) {
   const q = norm(f.q);
   const used = new Set(b.arcanes.map((a) => a.name));
   const names = Object.keys(MODS.arcanes)
-    .filter((n) => ARCANE_TYPES[cat].includes(MODS.arcanes[n].t) && !used.has(n) && (!q || norm(n).includes(q)))
+    .filter((n) => ARCANE_TYPES[cat].includes(MODS.arcanes[n].t) && !used.has(n) && matches('arc', n, q))
     .sort((x, y) => x.localeCompare(y));
   const id = esc(b.id);
   return `<div class="mod-strip" data-slot-drop="coll">
@@ -2133,7 +2144,7 @@ function modsCollection() {
   const q = norm(f.q);
   const names = [...new Set([...Object.keys(state.mods), ...need.keys()])]
     .filter((n) => MODS.mods[n])
-    .filter((n) => (!q || norm(n).includes(q)) && (!f.type || MODS.mods[n].t === f.type) && (!f.need || need.has(n)))
+    .filter((n) => matches('mod', n, q) && (!f.type || MODS.mods[n].t === f.type) && (!f.need || need.has(n)))
     .sort((a, b) => (modRank(a) == null) - (modRank(b) == null) || a.localeCompare(b));
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
   const pg = page('mods', names, f);
@@ -2146,7 +2157,7 @@ function modsCollection() {
     </form>
     <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="mods">Paste it in Data</a>.</p>
     <div class="toolbar">
-      ${searchSuggest(`<input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="mods-q" data-focus="mods-q" autocomplete="off">`, names, f.q)}
+      ${searchSuggest(`<input class="grow" type="search" placeholder="Search name or effect, e.g. duration" value="${esc(f.q)}" data-input="mods-q" data-focus="mods-q" autocomplete="off">`, [...names, ...STAT_TERMS], f.q)}
       <label class="field">Type<select data-change="mods-filter" data-key="type">${opt('', 'All', f.type)}${MOD_GROUPS.map((t) => opt(t, t, f.type)).join('')}</select></label>
       <label class="row small"><input type="checkbox" data-change="mods-filter" data-key="need" ${f.need ? 'checked' : ''}> Used by my builds</label>
       ${cardsSwitch()}
@@ -2350,7 +2361,7 @@ function arcanesView() {
   const q = norm(f.q);
   const names = [...new Set([...Object.keys(state.arcanes), ...need.keys()])]
     .filter((n) => MODS.arcanes[n])
-    .filter((n) => (!q || norm(n).includes(q)) && (!f.type || MODS.arcanes[n].t === f.type) && (!f.need || need.has(n)))
+    .filter((n) => matches('arc', n, q) && (!f.type || MODS.arcanes[n].t === f.type) && (!f.need || need.has(n)))
     .sort((a, b) => (state.arcanes[a] == null) - (state.arcanes[b] == null) || a.localeCompare(b));
   const types = [...new Set(Object.values(MODS.arcanes).map((a) => a.t))].sort((x, y) => (ARC_GROUPS.indexOf(x) + 1 || 99) - (ARC_GROUPS.indexOf(y) + 1 || 99) || x.localeCompare(y));
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
@@ -2364,7 +2375,7 @@ function arcanesView() {
     </form>
     <p class="small muted" style="margin:-4px 0 14px">Have a whole list? <a href="#data" data-action="bulk-goto" data-mode="arcanes">Paste it in Data</a>.</p>
     <div class="toolbar">
-      ${searchSuggest(`<input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="arcs-q" data-focus="arcs-q" autocomplete="off">`, names, f.q)}
+      ${searchSuggest(`<input class="grow" type="search" placeholder="Search name or effect, e.g. energy" value="${esc(f.q)}" data-input="arcs-q" data-focus="arcs-q" autocomplete="off">`, [...names, ...STAT_TERMS], f.q)}
       <label class="field">Type<select data-change="arcs-filter" data-key="type">${opt('', 'All', f.type)}${types.map((t) => opt(t, t, f.type)).join('')}</select></label>
       <label class="row small"><input type="checkbox" data-change="arcs-filter" data-key="need" ${f.need ? 'checked' : ''}> Used by my builds</label>
       <span class="muted small">${owned} owned · ${names.length} shown</span>

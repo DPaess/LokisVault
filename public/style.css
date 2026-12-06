@@ -704,3 +704,11 @@ button.danger-solid:hover { background: #d4564f; border-color: #d4564f; }
 .pol-warn { margin-top: 6px; color: #f0d79a; line-height: 1.5; }
 .pol-warn .pol-ico, .pol-conflict .pol-ico { width: 14px; height: 14px; vertical-align: -2px; }
 .bi-tab .bi-warn { color: #e8c069; margin-right: 5px; }
+/* Dropdown options: dark like the page (Chrome drew them light with light text) */
+select option, select optgroup { background: #1b1f27; color: var(--text); }
+select option:checked { background: #2a3140; }
+/* Wishlist words: beat .where .get .best so each word keeps its colour */
+.where .get .best.w-part { background: #7fd49a; }
+.where .get .best.w-crack { background: #e8c069; }
+.where .get .best.w-farm { background: #6fc3ff; }
+.where .get .best.w-relics { background: #c79bff; }
