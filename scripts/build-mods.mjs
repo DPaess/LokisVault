@@ -6,7 +6,7 @@
 //                      exilus slot, e: effects at max rank, s: the mod's text at max rank (one
 //                      line each, the site scales the signed numbers to the rank), w: wiki page,
 //                      d: best drop sources }
-//   arcanes: name -> { t: type, max: max rank, w, d }
+//   arcanes: name -> { t: type, r: rarity (C U R L, C when unknown), max: max rank, w, d }
 //   every mod, arcane and item also has i: its image path under PublicExport (or null)
 //   img:     { sets: prime set -> image path, resources: resource -> image path } for the Wishlist
 //            and Resources tabs (needs items.json and farm.json, which are read if present)
@@ -180,7 +180,7 @@ async function main() {
   for (const a of pick(load('Arcanes.json'))) {
     // levelStats has one entry per rank including rank 0. A few records lack it: those are rank 5.
     const ranks = a.levelStats?.length ? a.levelStats.length - 1 : 5;
-    arcanes[a.name] = { t: (a.type ?? 'Arcane').replace(/ Arcane$/, ''), max: ranks, i: img('arcanes', a), w: a.wikiaUrl ?? null, d: bestDrops(a) };
+    arcanes[a.name] = { t: (a.type ?? 'Arcane').replace(/ Arcane$/, ''), r: RARITY[a.rarity] ?? 'C', max: ranks, i: img('arcanes', a), w: a.wikiaUrl ?? null, d: bestDrops(a) };
   }
 
   // Frames and weapons, with what capacity and stats need. Base stats are at max rank.
