@@ -11,7 +11,7 @@
 //   arcanes also keep s: the text at each rank (lines deduplicated), for the hover zoom
 //   img:     { sets: prime set -> image path, resources: resource -> image path, shards: "Crimson" or
 //            "Tauforged Crimson" -> image path, misc: Forma, Orokin Reactor, Orokin Catalyst -> image path,
-//            relics: "Lith Radiant" -> image path }
+//            relics: "Lith Radiant" -> image path, mastery: mastery id -> image path }
 //            for the Wishlist, Resources and Builds
 //            and Resources tabs (needs items.json and farm.json, which are read if present)
 //   items:   frames and weapons a build can be for -> { c: category, p: innate slot polarities,
@@ -223,7 +223,7 @@ async function main() {
   }
 
   // Pictures for the Wishlist (each prime set's frame or weapon) and the Resources tab.
-  const extra = { sets: {}, resources: {}, shards: {}, misc: {}, relics: {} };
+  const extra = { sets: {}, resources: {}, shards: {}, misc: {}, relics: {}, mastery: {} };
   if (images) {
     // Archon shards for Builds: DE names them after the Archon (Amar is Crimson) and Mythic is Tauforged.
     const SHARD_CODES = { Crimson: 'Amar', Azure: 'Boreal', Amber: 'Nira', Emerald: 'Green', Topaz: 'Orange', Violet: 'Violet' };
@@ -247,6 +247,11 @@ async function main() {
     for (const [name, id] of [['Forma', 'Forma'], ['Orokin Reactor', 'OrokinReactor'], ['Orokin Catalyst', 'OrokinCatalyst']]) {
       const i = images.manifest.get(`/Lotus/Types/Items/MiscItems/${id}`);
       if (i) extra.misc[name] = i;
+    }
+    // Every masterable item's picture for the Mastery grid, keyed by its id (DE's uniqueName).
+    for (const m of (await readJson('items.json'))?.mastery ?? []) {
+      const i = images.manifest.get(m.id);
+      if (i) extra.mastery[m.id] = i;
     }
     for (const [name, set] of Object.entries((await readJson('items.json'))?.sets ?? {})) {
       const i = images.manifest.get(set.id);

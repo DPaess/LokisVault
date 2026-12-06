@@ -393,7 +393,7 @@ VIEWS.home = () => {
 
 // Long pages render a first batch and grow on demand, instead of drawing hundreds of rows at once.
 // The count resets whenever that page's filters change (filters is any JSON-able value).
-const PAGE_SIZE = { relics: 48, parts: 24, wishlist: 12, mastery: 60, trade: 50, missions: 40, mods: 60, modsell: 50 };
+const PAGE_SIZE = { relics: 48, parts: 24, wishlist: 12, mastery: 96, trade: 50, missions: 40, mods: 60, modsell: 50 };
 const pages = {}; // key -> { sig, limit }
 function page(key, items, filters = null) {
   const sig = JSON.stringify(filters);
@@ -3475,14 +3475,20 @@ function masteryShown() {
     name: (a, b) => a.name.localeCompare(b.name),
     category: (a, b) => a.category.localeCompare(b.category),
     type: (a, b) => (a.type ?? '').localeCompare(b.type ?? ''),
-    xp: (a, b) => a.xp - b.xp,
+    xp: (a, b) => b.xp - a.xp,
     mr: (a, b) => (a.mr ?? 0) - (b.mr ?? 0),
   };
   const sign = f.dir === 'desc' ? -1 : 1;
-  return masteryItems()
+  const base = masteryItems().filter(
+    (m) =>
+      (!q || norm(m.name).includes(q)) &&
+      (!f.prime || (f.prime === 'prime') === m.prime) &&
+      (!f.status || (f.status === 'done') === Boolean(state.mastered[m.id])),
+  );
+  ui.masteryPool = base; // before the category, for the counts on the tabs
+  return base
     .filter(
       (m) =>
-        (!q || norm(m.name).includes(q)) &&
         (!f.category || m.category === f.category) &&
         (!f.prime || (f.prime === 'prime') === m.prime) &&
         (!f.status || (f.status === 'done') === Boolean(state.mastered[m.id])),
@@ -3495,53 +3501,60 @@ VIEWS.mastery = () => {
   const done = items.filter((m) => state.mastered[m.id]);
   const shown = masteryShown();
   const f = ui.mastery;
-  const categories = [...new Set(items.map((m) => m.category))].sort();
-  const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
+  const catN = countBy(ui.masteryPool, (m) => m.category);
+  const tabs = [...new Set(items.map((m) => m.category))].sort((a, b) => (MASTERY_ORDER.indexOf(a) + 1 || 99) - (MASTERY_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b)).map((c) => [c, c, catN.get(c) ?? 0]);
+  const seg = (key, cur, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" class="small${cur === v ? ' primary' : ''}" data-action="mastery-seg" data-key="${key}" data-value="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
   const pg = page('mastery', shown, f);
-  const rows = pg.items.map((m) => {
+  // Like the game's Profile → Equipment (Danilo's pick on 2026-12-06): pictures, gold and ticked when
+  // mastered, dim when not. Clicking a picture toggles it.
+  const tiles = pg.items.map((m) => {
     const isDone = Boolean(state.mastered[m.id]);
     const wishable = m.prime && !isDone && DATA.sets[m.name] && !state.wishlist.includes(m.name);
-    return `<tr class="${isDone ? 'dim' : ''}">
-      <td><input type="checkbox" ${isDone ? 'checked' : ''} data-change="mastery-toggle" data-id="${esc(m.id)}" aria-label="Mastered"></td>
-      <td>${esc(m.name)} ${m.prime && m.vaulted ? '<span class="badge vault">Vaulted</span>' : ''} ${state.wishlist.includes(m.name) ? '<span class="badge void">Wishlist</span>' : ''}</td>
-      <td class="muted">${esc(m.category)}</td>
-      <td class="muted hide-sm">${esc(m.type)}</td>
-      <td class="num">${fmtNum(m.xp)}</td>
-      <td class="num">${m.mr || ''}</td>
-      <td>${wishable ? `<button class="small" data-action="wish-add" data-set="${esc(m.name)}">+ Wishlist</button>` : ''}</td>
-    </tr>`;
+    const pic = MODS?.img?.mastery?.[m.id];
+    return `<div class="mt${isDone ? ' done' : ''}">
+      <button type="button" class="mt-toggle" data-action="mastery-tile" data-id="${esc(m.id)}" aria-pressed="${isDone}" title="${esc(m.name)}: ${isDone ? 'mastered, click to unmark' : 'click to mark as mastered'}">
+        <span class="mt-pic">${pic ? artImg(pic, '') : ''}${isDone ? '<span class="mt-check" aria-hidden="true">✓</span>' : ''}${m.mr ? `<span class="mt-mr" title="Mastery Rank needed">MR ${m.mr}</span>` : ''}</span>
+        <span class="mt-name">${esc(m.name)}</span>
+      </button>
+      <span class="mt-tags">${m.prime && m.vaulted ? '<span class="badge vault">Vaulted</span>' : ''}${state.wishlist.includes(m.name) ? '<span class="badge void">Wishlist</span>' : ''}${wishable ? `<button type="button" class="small mt-wish" data-action="wish-add" data-set="${esc(m.name)}">+ Wishlist</button>` : ''}</span>
+    </div>`;
   });
   return `
-    ${head('Mastery', 'Every masterable item we know of. Tick what you have mastered. For a fast first fill, filter down to a category and use “Mark all as mastered” (it covers every match, not only the rows on screen), or import screenshots of Profile → Equipment in <a href="#data">Data</a>.')}
+    ${head('Mastery', 'Every masterable item we know of, like Profile → Equipment in the game. Click a picture to mark it mastered. For a fast first fill, pick a category and use “Mark all as mastered” (it covers every match, not only those on screen), or import screenshots of Profile → Equipment in <a href="#data">Data</a>.')}
     <div class="panel" style="margin-bottom:14px">
       <div class="row"><b>${fmtNum(masteryXp(done))}</b> <span class="muted">of ${fmtNum(masteryXp(items))} mastery points ·</span>
         <b>${done.length}</b> <span class="muted">of ${items.length} items</span></div>
       ${bar(masteryXp(done), masteryXp(items))}
     </div>
+    ${catTabs('mastery-filter', 'category', f.category ?? '', tabs, ui.masteryPool.length)}
     <div class="toolbar">
-      ${searchSuggest(`<input class="grow" type="search" placeholder="Search" value="${esc(f.q)}" data-input="mastery-q" data-focus="mastery-q" autocomplete="off">`, masteryItems().map((m) => m.name), f.q)}
-      <label class="field">Category<select data-change="mastery-filter" data-key="category">${opt('', 'All', f.category)}${categories.map((c) => opt(c, c, f.category)).join('')}</select></label>
-      <label class="field">Prime<select data-change="mastery-filter" data-key="prime">${opt('', 'Both', f.prime)}${opt('prime', 'Prime only', f.prime)}${opt('normal', 'Non prime only', f.prime)}</select></label>
-      <label class="field">Status<select data-change="mastery-filter" data-key="status">${opt('todo', 'Not mastered', f.status)}${opt('done', 'Mastered', f.status)}${opt('', 'Any', f.status)}</select></label>
+      ${searchSuggest(`<input class="grow" type="search" placeholder="Search items" value="${esc(f.q)}" data-input="mastery-q" data-focus="mastery-q" autocomplete="off">`, masteryItems().map((m) => m.name), f.q)}
+      ${seg('status', f.status ?? '', [['todo', 'Not mastered'], ['done', 'Mastered'], ['', 'All']])}
+      ${seg('prime', f.prime ?? '', [['', 'Any'], ['prime', 'Prime'], ['normal', 'Not prime']])}
+      ${sortField('mastery-filter', 'sort', f.sort ?? 'name', [['name', 'Name'], ['mr', 'MR needed'], ['xp', 'Mastery points'], ['type', 'Type']])}
     </div>
     <div class="toolbar">
-      <span class="muted small">${shown.length} match, ${fmtNum(masteryXp(shown.filter((m) => !state.mastered[m.id])))} points still to earn among them</span>
+      <span class="muted small">${shown.length} shown, ${fmtNum(masteryXp(shown.filter((m) => !state.mastered[m.id])))} points still to earn among them</span>
       <span class="spacer"></span>
       <button class="small" data-action="mastery-bulk" data-value="1" ${shown.length ? '' : 'disabled'}>Mark all ${shown.length} as mastered</button>
       <button class="small danger" data-action="mastery-bulk" data-value="0" ${shown.length ? '' : 'disabled'}>Unmark all ${shown.length}</button>
     </div>
-    ${
-      shown.length
-        ? `<div class="table-wrap"><table>
-             <thead><tr><th></th>${['name|Name|', 'category|Category|', 'type|Type|hide-sm', 'xp|XP|num', 'mr|MR|num']
-               .map((c) => sortHeader('mastery', f, ...c.split('|')))
-               .join('')}<th></th></tr></thead>
-             <tbody>${rows.join('')}</tbody>
-           </table></div>
-           ${pg.more}`
-        : '<div class="empty">Nothing matches these filters.</div>'
-    }
+    ${shown.length ? `<div class="mt-grid">${tiles.join('')}</div>${pg.more}` : '<div class="empty">Nothing matches these filters.</div>'}
     <p class="small muted">Not tracked yet: Amps, some MOA and Hound parts, Plexus, intrinsics and the star chart.</p>`;
+};
+const MASTERY_ORDER = ['Warframe', 'Primary', 'Secondary', 'Melee', 'Companion', 'Archwing', 'Necramech', 'Modular'];
+ACTIONS['mastery-seg'] = (el) => {
+  ui.mastery[el.dataset.key] = el.dataset.value;
+  render();
+};
+ACTIONS['mastery-tile'] = (el) => {
+  checkpoint();
+  const id = el.dataset.id;
+  const name = masteryItems().find((m) => m.id === id)?.name ?? 'Item';
+  if (state.mastered[id]) delete state.mastered[id];
+  else state.mastered[id] = true;
+  save(`${name} ${state.mastered[id] ? 'mastered' : 'not mastered'}`, true);
+  render();
 };
 
 INPUTS['mastery-q'] = (el) => {
