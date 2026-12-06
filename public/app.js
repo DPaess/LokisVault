@@ -393,7 +393,7 @@ VIEWS.home = () => {
 
 // Long pages render a first batch and grow on demand, instead of drawing hundreds of rows at once.
 // The count resets whenever that page's filters change (filters is any JSON-able value).
-const PAGE_SIZE = { relics: 48, parts: 50, wishlist: 12, mastery: 60, trade: 50, missions: 40, mods: 60, modsell: 50 };
+const PAGE_SIZE = { relics: 48, parts: 24, wishlist: 12, mastery: 60, trade: 50, missions: 40, mods: 60, modsell: 50 };
 const pages = {}; // key -> { sig, limit }
 function page(key, items, filters = null) {
   const sig = JSON.stringify(filters);
@@ -682,29 +682,93 @@ const PART_SORTS = {
   price: (a, b) => (priceOf(a) ?? -1) - (priceOf(b) ?? -1),
 };
 
+// Prime parts are grouped by set (Danilo's pick on 2026-12-06): one card per set with its picture,
+// every part of it as a row with an Owned stepper, what the wishlist needs, ducats and price, so a
+// set shows at a glance what it still misses. Parts that belong to no set share an Other card.
+function partsBySet(names) {
+  const by = new Map();
+  for (const p of names) for (const set of partSets(p).length ? partSets(p) : ['Other']) by.set(set, [...(by.get(set) ?? []), p]);
+  return by;
+}
+const setShort = (set, part) => (set !== 'Other' && part.startsWith(set + ' ') ? part.slice(set.length + 1) : part);
+function partRow(set, p, count, need) {
+  const n = need[p] ?? 0;
+  const have = owned(p);
+  const spare = Math.max(0, have - n);
+  const status = n
+    ? have >= n ? `<span class="ok">✓ wishlist needs ${n}</span>` : `<span class="miss">wishlist needs ${n}, ${missingOf(need, p)} short</span>`
+    : spare ? `<span class="muted">${spare} spare</span>` : '';
+  return `<div class="pset-row${have ? '' : ' none'}">
+    <span class="pset-name" title="${esc(p)}">${esc(setShort(set, p))}${count > 1 ? ` <span class="muted small">×${count} in set</span>` : ''}<span class="sub">${status}</span></span>
+    <div class="mini-step"><button type="button" data-action="part-step" data-part="${esc(p)}" data-d="-1" aria-label="One fewer"${have ? '' : ' disabled'}>−</button><input type="number" min="0" value="${have}" data-change="part-count" data-part="${esc(p)}" data-focus="part:${esc(p)}" aria-label="Owned ${esc(p)}"><button type="button" data-action="part-step" data-part="${esc(p)}" data-d="1" aria-label="One more">+</button></div>
+    <span class="num">${DATA.parts[p]?.ducats ? fmtD(DATA.parts[p].ducats) : ''}</span>
+    <span class="num"><b>${priceOf(p) != null ? fmtP(priceOf(p)) : '–'}</b></span>
+    <span class="pset-act">${spare ? sellLink(p) : ''}</span>
+  </div>`;
+}
+function partSetCard(set, mine, need) {
+  const info = DATA.sets[set];
+  const parts = info ? info.parts : mine.map((name) => ({ name, count: 1 }));
+  const have = info ? parts.filter((x) => owned(x.name) >= x.count).length : parts.length;
+  const ready = info && setComplete(set);
+  const price = info ? priceOf(`${set} Set`) : null;
+  const pic = MODS?.img?.sets?.[set];
+  return `<article class="pset${ready ? ' ready' : ''}">
+    <header>
+      ${pic ? artImg(pic, 'pset-pic') : ''}
+      <div class="pset-head">
+        <h3>${esc(set)}</h3>
+        <div class="row small muted">${info ? `${esc(info.category)}${price != null ? ` · Set ${fmtP(price)}` : ''} · ${have} of ${parts.length} parts` : 'Parts with no set'}
+          ${ready ? '<span class="badge gold">Ready to build</span>' : ''}${state.wishlist.includes(set) ? '<span class="badge void">Wishlist</span>' : ''}${info?.vaulted ? '<span class="badge vault">Vaulted</span>' : ''}${info && state.mastered[info.id] ? '<span class="badge farm">Mastered</span>' : ''}</div>
+        ${info ? `<div class="bar thin"><span style="width:${(have / parts.length) * 100}%"></span></div>` : ''}
+      </div>
+    </header>
+    <div class="pset-cols small muted"><span>Part</span><span>Owned</span><span class="num">Ducats</span><span class="num">Price</span><span></span></div>
+    ${parts.map((x) => partRow(set, x.name, x.count, need)).join('')}
+  </article>`;
+}
+ACTIONS['part-step'] = (el) => {
+  checkpoint();
+  const p = el.dataset.part;
+  state.parts[p] = Math.max(0, owned(p) + Number(el.dataset.d));
+  if (state.parts[p]) save();
+  else {
+    delete state.parts[p];
+    save(`Removed ${p}`, true);
+  }
+  render();
+};
+
 VIEWS.parts = () => {
   const need = needs();
-  const names = partsShown();
-  const f = ui.parts;
-  const types = [...new Set(Object.keys(state.parts).map(partType))].sort();
+  const f = (ui.parts ??= { q: '', type: '', sort: 'set', dir: 'asc' });
+  const type = f.type;
+  f.type = '';
+  const pool = partsShown(); // every filter but the category, for the tab counts
+  f.type = type;
+  const groups = [...partsBySet(pool)];
+  const catOf = (set) => DATA.sets[set]?.category ?? 'Other';
+  const counts = countBy(groups, ([set]) => catOf(set));
+  const tabs = [...counts.keys()].sort((a, b) => (a === 'Other') - (b === 'Other') || a.localeCompare(b)).map((c) => [c, c, counts.get(c)]);
+  const spareValue = (set, list) => sum(list.map((p) => Math.max(0, owned(p) - (need[p] ?? 0)) * (priceOf(p) ?? 0)));
+  const done = (set) => (DATA.sets[set] ? DATA.sets[set].parts.filter((x) => owned(x.name) >= x.count).length / DATA.sets[set].parts.length : 0);
+  const sorts = {
+    set: (a, b) => (a[0] === 'Other') - (b[0] === 'Other') || a[0].localeCompare(b[0]),
+    complete: (a, b) => done(b[0]) - done(a[0]),
+    price: (a, b) => (priceOf(`${b[0]} Set`) ?? -1) - (priceOf(`${a[0]} Set`) ?? -1),
+    spare: (a, b) => spareValue(...b) - spareValue(...a),
+  };
+  const shown = groups
+    .filter(([set]) => !f.type || catOf(set) === f.type)
+    .filter(([set]) => !f.ready || (DATA.sets[set] && setComplete(set)))
+    .filter(([set]) => !f.wish || state.wishlist.includes(set))
+    .filter(([set, list]) => !f.spare || list.some((p) => owned(p) > (need[p] ?? 0)))
+    .sort((a, b) => (sorts[f.sort] ?? sorts.set)(a, b) || a[0].localeCompare(b[0]));
   const total = Object.keys(state.parts).length;
-  const buildable = Object.keys(DATA.sets).filter(setComplete);
-  const pg = page('parts', names, f);
-  const rows = pg.items.map((p) => {
-    const n = need[p] ?? 0;
-    const status = n ? (owned(p) >= n ? '<span class="ok">✓</span>' : `<span class="miss">${missingOf(need, p)} short</span>`) : '';
-    return `<tr>
-      <td>${esc(p)}</td>
-      <td class="muted">${partSets(p).map(esc).join(', ') || '–'}</td>
-      <td class="num"><input type="number" min="0" value="${owned(p)}" data-change="part-count" data-part="${esc(p)}" data-focus="part:${esc(p)}" aria-label="Owned"></td>
-      <td class="num">${n || ''} ${status}</td>
-      <td class="num">${fmtD(DATA.parts[p].ducats)}</td>
-      <td class="num">${fmtP(priceOf(p))}</td>
-      <td class="row-actions">${sellLink(p)}<button class="small ghost danger" data-action="part-remove" data-part="${esc(p)}" title="Remove ${esc(p)}">✕</button></td>
-    </tr>`;
-  });
+  const readyN = groups.filter(([set]) => DATA.sets[set] && setComplete(set)).length;
+  const pg = page('parts', shown, f);
   return `
-    ${head('Prime parts', 'Parts sitting in your inventory. Names match the game, so “Loki Prime Chassis” finds “Loki Prime Chassis Blueprint”. Set an amount to 0 to remove it.')}
+    ${head('Prime parts', 'Parts sitting in your inventory, by set. Names match the game, so “Loki Prime Chassis” finds “Loki Prime Chassis Blueprint”. Every part of a set you own pieces of is listed, so you see what it still misses.')}
     <form class="toolbar" data-form="part-add">
       <input class="grow" name="name" data-list="dl-parts" placeholder="Part, e.g. Loki Prime Chassis Blueprint" autocomplete="off" data-focus="part-add" required>
       <input type="number" name="qty" min="1" value="1" aria-label="Quantity">
@@ -712,41 +776,27 @@ VIEWS.parts = () => {
     </form>
     ${
       total
-        ? `<div class="toolbar">
+        ? `${catTabs('parts-type', 'type', f.type ?? '', tabs, groups.length)}
+           <div class="toolbar">
              ${searchSuggest(`<input class="grow" type="search" placeholder="Search your parts or sets" value="${esc(f.q ?? '')}" data-input="parts-q" data-focus="parts-q" autocomplete="off">`, [...Object.keys(state.parts), ...Object.keys(state.parts).flatMap((p) => partSets(p))], f.q)}
-             <label class="field">Category<select data-change="parts-type"><option value="">All</option>${types
-               .map((t) => `<option value="${esc(t)}"${f.type === t ? ' selected' : ''}>${esc(t)} (${Object.keys(state.parts).filter((p) => partType(p) === t).length})</option>`)
-               .join('')}</select></label>
-             <span class="spacer"></span>
-             <span class="muted small">${names.length} of ${total} kinds shown</span>
-             <button class="small danger" data-action="parts-remove-shown">${names.length === total ? `Remove all ${total}` : `Remove these ${names.length}`}</button>
+             ${chipToggle('parts-chip', 'ready', f.ready, `Ready to build${readyN ? ` (${readyN})` : ''}`)}
+             ${chipToggle('parts-chip', 'wish', f.wish, 'In wishlist')}
+             ${chipToggle('parts-chip', 'spare', f.spare, 'Has spares')}
+             ${sortField('parts-chip', 'sort', f.sort in sorts ? f.sort : 'set', [['set', 'Set name'], ['complete', 'Most complete'], ['price', 'Set price'], ['spare', 'Spare plat']])}
+             <span class="muted small tb-count">${shown.length} sets · ${sum(Object.values(state.parts))} parts</span>
+             ${pool.length ? `<button class="small danger" data-action="parts-remove-shown" title="Remove these part kinds from your inventory">${pool.length === total ? `Remove all ${total} kinds` : `Remove these ${pool.length} kinds`}</button>` : ''}
            </div>`
         : ''
     }
     ${
-      buildable.length
-        ? `<div class="panel" style="margin-bottom:14px"><h3>You can build right now</h3><p class="small muted" style="margin:4px 0 0">You own every part of these sets. Hover one to see the parts, click it to show them below.</p>
-           <div class="row" style="margin-top:8px">${buildable
-             .map((s) => {
-               // Hover lists the parts behind it, a click filters the table to them to check or fix.
-               const why = DATA.sets[s].parts.map((p) => `${p.name}: ${owned(p.name)} of ${p.count}`).join('\n');
-               return `<button type="button" class="badge gold" data-action="parts-show-set" data-set="${esc(s)}" title="${esc(why)}">${esc(s)}${state.mastered[DATA.sets[s].id] ? ' · mastered' : ''}</button>`;
-             })
-             .join('')}</div></div>`
-        : ''
-    }
-    ${
-      names.length
-        ? `<div class="table-wrap"><table>
-             <thead><tr>${['name|Part|', 'set|Set|', 'owned|Owned|num', 'needed|Needed|num', 'ducats|Ducats|num', 'price|Price|num']
-               .map((c) => sortHeader('parts', f, ...c.split('|')))
-               .join('')}<th></th></tr></thead>
-             <tbody>${rows.join('')}</tbody>
-           </table></div>
-           ${pg.more}
-           <p class="small muted">${names.length} kinds, ${sum(names.map(owned))} parts in total.</p>`
-        : '<div class="empty">No prime parts yet. Add one above or bulk paste a list in Data.</div>'
+      shown.length
+        ? `<div class="pset-grid">${pg.items.map(([set, list]) => partSetCard(set, list, need)).join('')}</div>${pg.more}`
+        : `<div class="empty">${total ? 'No set matches these filters.' : 'No prime parts yet. Add one above or bulk paste a list in Data.'}</div>`
     }`;
+};
+CHANGES['parts-chip'] = (el) => {
+  ui.parts[el.dataset.key] = el.type === 'checkbox' ? el.checked : el.value;
+  render();
 };
 
 FORMS['part-add'] = (form, fd) => {
