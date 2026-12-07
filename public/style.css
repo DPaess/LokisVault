@@ -869,3 +869,7 @@ table.slim .sub.miss { color: #ff8a8a; } table.slim .sub.ok { color: #7fd49a; }
 .where-cell { display: flex; gap: 12px; align-items: center; }
 .planet-pic { width: 48px; height: 48px; flex: none; object-fit: contain; }
 @media (max-width: 640px) { .planet-pic { width: 36px; height: 36px; } }
+/* Crack is ivory (opening your relics for a wishlist part), Relics is gold (relics are Orokin), Danilo 2026-12-07 */
+.best.w-crack, .best-key.w-crack, .where .get .best.w-crack { background: var(--c-wish); }
+.best.w-relics, .best-key.w-relics, .where .get .best.w-relics { background: var(--c-orokin); }
+.chip-t.todo.w-crack { --gc: var(--c-wish); } .chip-t.todo.w-relics { --gc: var(--c-orokin); }

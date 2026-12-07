@@ -962,7 +962,7 @@ function getLines(part) {
   const pc = `${Math.round(c.sure * 100)}%`;
   const out = [];
   const tag = getTag(c);
-  // Each word has its own colour (Danilo, 2026-12-06): Buy green, Crack gold, Farm blue, Relics violet.
+  // Each word has its own colour (Danilo, 2026-12-07): Buy green (plat), Crack ivory (wishlist), Farm orange, Relics gold (Orokin).
   const mark = (k) => (tag?.line === k ? `<span class="best w-${tag.word}">${GET_WORD[tag.word]}</span>` : '');
   if (c.own.n) {
     // Name the relics to open (Danilo, 2026-12-07): each one you own that holds the part, with your
