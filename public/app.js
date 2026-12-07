@@ -27,7 +27,7 @@ const ui = {}; // per tab filters and transient UI state, not persisted
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const fmtNum = (n, digits = 0) => (n == null ? '–' : Number(n).toLocaleString('en', { maximumFractionDigits: digits }));
 const fmtP = (n, digits = 0) => (n == null ? '–' : `${fmtNum(n, digits)}p`);

@@ -42,7 +42,13 @@ const PLANETS = {
   'Kuva Fortress': ['Salvage', 'Circuits', 'Neural Sensors', 'Detonite Ampule'],
   Void: ['Ferrite', 'Rubedo', 'Argon Crystal', 'Control Module'],
   Zariman: ['Alloy Plate', 'Ferrite', 'Voidgel Orb', 'Entrati Lanthorn'],
+  // Kept for their reward tables. Their region resources are not in this table yet, so none count.
+  Höllvania: [],
+  'Veil Proxima': [],
 };
+
+// Hub bounties listed without a node ("Höllvania (Level 55 - 60 WF1999 Bounty)") get the hub as node.
+const HUB_BOUNTIES = { Höllvania: ['Höllvania', 'Höllvania Central Mall'], 'Zariman Ten Zero': ['Zariman', 'Chrysalith'] };
 
 // Resource drop chance bonus of each Dark Sector node, in percent.
 // From https://wiki.warframe.com/w/Dark_Sectors ("Locations").
@@ -124,7 +130,10 @@ function parseQuantity(item) {
 function buildMissions(slim, wanted) {
   const places = new Map();
   for (const d of slim) {
-    const m = d.place.replace(/<\/?b>/g, '').match(/^([^/]+)\/(.+?) \((.+?)\)(?:, Rotation ([A-C]))?$/);
+    let where = d.place.replace(/<\/?b>/g, '');
+    const hub = where.match(/^([^/(]+?) \((Level .+? Bounty)\)(.*)$/);
+    if (hub && HUB_BOUNTIES[hub[1]]) where = `${HUB_BOUNTIES[hub[1]].join('/')} (${hub[2]})${hub[3]}`;
+    const m = where.match(/^([^/]+)\/(.+?) \((.+?)\)(?:, Rotation ([A-C]))?$/);
     if (!m || !PLANETS[m[1]] || SKIP_TYPE.test(m[3])) continue;
     const [, planet, node, type, rotation = ''] = m;
     const [qty, item] = parseQuantity(d.item);
