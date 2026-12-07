@@ -144,6 +144,12 @@ async function main() {
     },
   ];
   for (const b of builds) for (const m of b.mods) must(mods.mods[m.name], m.name);
+  // Missing gear that drops from missions, so Missions and Where to farm show the Builds goal:
+  // Vital Sense for the Soma, and Arcane Avenger for the Loki tank (you own none of either).
+  delete modRanks['Vital Sense'];
+  if (modSpares['Vital Sense']) delete modSpares['Vital Sense'];
+  delete arcanes['Arcane Avenger'];
+  builds[1].arcanes.push({ name: 'Arcane Avenger', rank: 3 });
 
   const demo = {
     v: 1, arcV: 2, relics, parts, resources, wishlist, mastered, mods: modRanks, modSpares, arcanes, arcSpares, builds,

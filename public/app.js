@@ -3189,12 +3189,13 @@ CHANGES['res-count'] = (el) => {
   render();
 };
 ACTIONS['res-farm'] = (el) => {
-  Object.assign(missionFilter(), { res: el.dataset.res, sort: 'resources', planet: '', kind: '', q: '', dark: false });
+  Object.assign(missionFilter(), { res: el.dataset.res, goals: { res: true }, planet: '', kind: '', q: '', dark: false, fiss: '' });
 };
 
 // ---- Missions --------------------------------------------------------------------
 
-const missionFilter = () => (ui.missions ??= { sort: 'both', res: '', planet: '', kind: '', q: '', dark: false, fiss: '' });
+const GOALS = [['plat', 'Plat'], ['wish', 'Wishlist'], ['builds', 'Builds'], ['res', 'Resources']];
+const missionFilter = () => (ui.missions ??= { goals: { plat: true, wish: true, builds: true, res: true }, res: '', planet: '', kind: '', q: '', dark: false, fiss: '' });
 // Tiers and phases ("Level 40 - 60 Cetus Bounty", "PROFIT-TAKER - PHASE 2", the Arena risk levels)
 // are one kind each in the type filter.
 const missionKind = (m) =>
@@ -3227,73 +3228,6 @@ function bestCrack(tier, need) {
 }
 
 const FISSURE_MODES = { only: () => true, normal: (x) => !x.hard && !x.storm, hard: (x) => x.hard, storm: (x) => x.storm };
-
-function rankMissions(f) {
-  const q = norm(f.q);
-  const resNeed = resourceNeeds();
-  const partNeed = needs();
-  const wanted = new Set(f.res ? [f.res] : FARM.resources.filter((r) => shortOf(resNeed, r) > 0));
-  const now = Date.now();
-  const entries = [
-    ...FARM.missions.map((m) => ({ m, fissure: null })),
-    ...(fissures.list ?? []).filter((x) => x.expiry > now).map((x) => ({ m: fissureMission(x), fissure: x })),
-  ];
-  const scored = entries.map(({ m, fissure }) => {
-    const ground = isStarNode(m) && !m.storm;
-    // Missions are counted on Steel Path, which every star chart node has. A normal fissure is the
-    // exception: it can only be played in normal mode.
-    const steel = fissure ? fissure.hard : true;
-    const bonus = ground ? m.bonus + (steel ? 100 : 0) : 0;
-    // Where the bonus comes from, or why there is none, for the Drop bonus column.
-    const bonusParts = ground ? [...(steel ? ['Steel Path +100%'] : []), ...(m.bonus ? [`Dark Sector +${m.bonus}%`] : [])] : [];
-    const noBonus = !ground ? (m.storm ? 'Railjack' : 'Rewards only') : fissure && !steel ? 'Normal mode' : '';
-    const here = ground ? (FARM.planets[m.planet] ?? []).filter((r) => wanted.has(r)) : [];
-    const rewards = m.rewards.filter((x) => wanted.has(x.i)).sort((a, b) => b.e - a.e);
-    const relics = m.rewards
-      .filter((x) => DATA.relics[x.i.replace(/ Relic$/, '')])
-      .map((x) => ({ ...x, relic: x.i.replace(/ Relic$/, ''), value: x.e * wantedChance(x.i.replace(/ Relic$/, ''), 'intact', partNeed) }))
-      .filter((x) => x.value > 0)
-      .sort((a, b) => b.value - a.value);
-    const crack = fissure ? bestCrack(fissure.tier, partNeed) : null;
-    return {
-      m,
-      fissure,
-      crack,
-      bonus,
-      bonusParts,
-      noBonus,
-      here,
-      rewards,
-      relics,
-      drops: here.length * (1 + bonus / 100),
-      reward: sum(rewards.map((x) => Math.min(1, x.e / Math.max(1, shortOf(resNeed, x.i))))),
-      // Same unit for both: percent chance of a missing part per run.
-      wish: sum(relics.map((x) => x.value)) + (crack?.chance ?? 0),
-    };
-  });
-  const top = (key) => Math.max(0, ...scored.map((r) => r[key]));
-  const [topDrops, topReward, topWish] = [top('drops'), top('reward'), top('wish')];
-  const scale = (v, max) => (max ? v / max : 0);
-  for (const r of scored) {
-    r.resources = scale(r.drops, topDrops) + scale(r.reward, topReward);
-    r.wishlist = scale(r.wish, topWish);
-    r.score = f.sort === 'resources' ? r.resources : f.sort === 'wishlist' ? r.wishlist : r.resources + r.wishlist;
-  }
-  const onlyFissures = FISSURE_MODES[f.fiss];
-  return scored
-    .filter(
-      (r) =>
-        // Filtering to fissures lists every one of them, even those that help with nothing.
-        (r.score > 0 || (onlyFissures && r.fissure)) &&
-        (f.fiss === 'none' ? !r.fissure : !onlyFissures || (r.fissure && onlyFissures(r.fissure))) &&
-        (!f.res || r.here.length || r.rewards.length) &&
-        (!f.planet || r.m.planet === f.planet) &&
-        (!f.kind || missionKind(r.m) === f.kind) &&
-        (!q || norm(`${r.m.node} ${r.m.planet} ${r.m.type}`).includes(q)) &&
-        (!f.dark || r.m.bonus > 0),
-    )
-    .sort((a, b) => b.score - a.score || b.m.bonus - a.m.bonus || a.m.node.localeCompare(b.m.node) || Boolean(a.fissure) - Boolean(b.fissure));
-}
 
 // ---- Void Fissures ---------------------------------------------------------------
 // The live fissure list is read on demand, when Missions first opens and when Refresh is pressed.
@@ -3395,65 +3329,92 @@ function fissureStatus() {
 
 ACTIONS['fissures-refresh'] = () => loadFissures();
 
+// Missions (Danilo's pick on 2026-12-06): every place scored 0 to 100 on the goals you switch on.
+// Each goal is the place's share of the best place for it, per minute (farmSpots): plat per hour,
+// wishlist relics or a fissure crack for a missing part, mods and arcanes your builds lack, resources
+// you are short of. The goals on share the 100 equally, and the bar shows each one's part.
+const goalShare = (r) => ({ plat: r.pts.plat / 100, wish: r.pts.wish / 50, builds: r.pts.builds / 50, res: r.pts.res / 50 });
+function missionScore(r, on) {
+  if (!on.length) return { score: 0, parts: [] };
+  const sh = goalShare(r);
+  const parts = on.map((g) => [g, (sh[g] * 100) / on.length]);
+  return { score: Math.round(sum(parts.map(([, v]) => v))), parts };
+}
+const hasRes = (r, res) => (isStarNode(r.m) && !r.m.storm && (FARM.planets[r.m.planet] ?? []).includes(res)) || r.m.rewards.some((x) => x.i === res);
+
 VIEWS.missions = () => {
   if (!FARM) return NO_FARM;
   const f = missionFilter();
+  f.goals ??= { plat: true, wish: true, builds: true, res: true };
+  const on = GOALS.map(([g]) => g).filter((g) => f.goals[g]);
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
-  const check = (key, label) =>
-    `<label class="row small"><input type="checkbox" data-change="miss-filter" data-key="${key}"${f[key] ? ' checked' : ''}> ${label}</label>`;
   if (!fissures.list && !fissures.busy && !fissures.error) loadFissures();
-  const hasGoal = state.wishlist.length > 0 || f.res || FISSURE_MODES[f.fiss];
-  const rows = hasGoal ? rankMissions(f) : [];
+  const q = norm(f.q);
+  const all = farmSpots().map((r) => ({ ...r, ...missionScore(r, on) }));
+  const pool = all.filter(
+    (r) =>
+      (!f.res || hasRes(r, f.res)) &&
+      (!f.planet || r.m.planet === f.planet) &&
+      (!f.kind || missionKind(r.m) === f.kind) &&
+      (!f.dark || r.m.bonus > 0) &&
+      (!q || norm(`${r.m.node} ${r.m.planet} ${r.m.type} ${r.m.rewards.map((x) => x.i).join(' ')}`).includes(q)),
+  );
+  // The Fissures tab lists every open fissure, even one that helps with nothing.
+  const tabN = { mission: pool.filter((r) => !r.fissure && r.score > 0).length, fissure: pool.filter((r) => r.fissure).length };
+  const rows = pool
+    .filter((r) => (f.fiss === 'fissure' ? r.fissure : f.fiss === 'mission' ? !r.fissure && r.score > 0 : r.score > 0))
+    .sort((a, b) => b.score - a.score || a.m.node.localeCompare(b.m.node));
   const now = Date.now();
   const pg = page('missions', rows, f);
+  const goalBtn = ([g, l]) => `<button type="button" class="chip-t goal g-${g}${f.goals[g] ? ' on' : ''}" data-action="miss-goal" data-goal="${g}" aria-pressed="${Boolean(f.goals[g])}">${l}</button>`;
   const body = pg.items.map((r) => {
-    const shown = r.relics.slice(0, 3);
-    const extra = r.relics.length - shown.length;
+    const ground = isStarNode(r.m) && !r.m.storm;
+    const steel = r.fissure ? r.fissure.hard : true;
+    const bonus = ground ? r.m.bonus + (steel ? 100 : 0) : 0;
+    const tip = r.parts.map(([g, v]) => `${GOALS.find((x) => x[0] === g)[1]} ${Math.round(v)}`).join(' + ');
     return `<tr>
-      <td>${esc(r.m.node)}${r.m.bonus ? ' <span class="badge gold">Dark Sector</span>' : ''}${
-        r.fissure
-          ? ` <span class="badge void">${esc(r.fissure.tier)} fissure</span>${r.fissure.hard ? ' <span class="badge gold">Steel Path</span>' : ''}${r.fissure.storm ? ' <span class="badge">Void Storm</span>' : ''}`
-          : ''
-      }
-        <div class="small muted">${esc(r.m.planet)}, ${esc(r.fissure?.type || r.m.type)}${r.fissure ? `, ends in ${endsIn(r.fissure.expiry - now)}` : ''}</div></td>
-      <td class="num">${r.bonus ? `<b>+${r.bonus}%</b><div class="small muted">${r.bonusParts.map(esc).join('<br>')}</div>` : `<span class="small muted">${esc(r.noBonus || '–')}</span>`}</td>
-      <td>${r.here.map((x) => `<span class="badge">${esc(x)}</span>`).join(' ') || '–'}</td>
-      <td class="small">${r.rewards.map((x) => `${esc(x.i)} ${fmtNum(x.e, 2)}${x.r ? ` <span class="muted">(best ${esc(x.r)})</span>` : ''}`).join('<br>') || '–'}</td>
-      <td class="small">${shown.map((x) => `<span class="badge void" title="Rotation ${esc(x.r || 'any')}">${esc(x.relic)}</span> ${fmtPct(x.value)}`).join('<br>') || '–'}${extra > 0 ? `<div class="muted">and ${extra} more</div>` : ''}</td>
-      <td class="small">${
-        !r.fissure
-          ? '–'
-          : r.crack
-            ? `<span class="badge void">${esc(r.crack.relic)}</span> ${fmtPct(r.crack.chance)}${r.crack.ref !== 'intact' ? ` <span class="muted">${esc(REF_LABEL[r.crack.ref])}</span>` : ''}`
-            : '<span class="muted">No relic of yours with a wanted part</span>'
-      }</td>
-      <td class="num">${fmtNum(r.score * 100)}</td>
+      <td><b>${esc(r.m.node)}</b> <span class="muted small">${esc(r.m.planet)}</span>
+        <span class="sub">${esc(r.fissure?.type || r.m.type)}${bonus ? ` · +${bonus}% resource drops${steel && ground ? ' (Steel Path' + (r.m.bonus ? `, Dark Sector +${r.m.bonus}%` : '') + ')' : ''}` : ''}</span>
+        ${r.m.bonus ? '<span class="badge gold">Dark Sector</span> ' : ''}${r.fissure ? `<span class="badge void">${esc(r.fissure.tier)} fissure${r.fissure.hard ? ', Steel Path' : r.fissure.storm ? ', Void Storm' : ''}</span> <span class="small muted">ends in ${endsIn(r.fissure.expiry - now)}</span>` : ''}</td>
+      <td><div class="aims">${aimChips(r, f.goals) || '<span class="muted small">Nothing for the goals you picked</span>'}</div></td>
+      <td class="num" title="${esc(tip)}"><b class="score-n">${r.score}</b><span class="sub">of 100</span>
+        <div class="split" aria-hidden="true">${r.parts.map(([g, v]) => `<i class="g-${g}" style="width:${v}%"></i>`).join('')}</div></td>
     </tr>`;
   });
   return `
-    ${head('Missions', 'Where to go for what your wishlist is still missing.')}
-    <details class="note small"><summary><b>How missions are scored</b></summary><p style="margin:6px 0 0">Planet drops have no published rates, so they count as how many resources you are short of drop there, raised by the drop bonus. Missions are counted on Steel Path (+100% resource drops), which every star chart node has, except normal fissures, which are played in normal mode. Dark Sector and Steel Path bonuses add together and raise resource drops during the mission, not its reward table. Rewards and relic chances are the average per mission reward, so a long endless reward and a quick capture count the same. Open Void Fissures are listed next to the normal missions: same drops and rewards, plus the relic you crack, counted as your best relic of that tier for a missing part.</p></details>
+    ${head('Missions', 'Where to go today. Switch on what matters to you and the places are scored 0 to 100 for it.')}
+    <div class="panel goals-panel">
+      <div class="row"><b>What matters today</b> ${GOALS.map(goalBtn).join('')}</div>
+      <p class="small muted" style="margin:6px 0 0">Each goal you switch on counts equally. A place gets the full share of a goal when it is the best place for it, per minute played, and the bar shows where its points come from. <b class="t-plat">Plat</b>: what its drops sell for per hour. <b class="t-wish">Wishlist</b>: relics with a part you are missing, or a fissure to crack yours. <b class="t-builds">Builds</b>: mods and arcanes your builds need and you lack. <b class="t-res">Resources</b>: resources you are short of, raised by Steel Path and Dark Sector bonuses.</p>
+    </div>
+    ${catTabs('miss-filter', 'fiss', f.fiss === 'mission' || f.fiss === 'fissure' ? f.fiss : '', [['mission', 'Missions', tabN.mission], ['fissure', 'Fissures', tabN.fissure]], tabN.mission + pool.filter((r) => r.fissure && r.score > 0).length)}
     <div class="toolbar">
-      ${searchSuggest(`<input class="grow" type="search" placeholder="Search node or planet" value="${esc(f.q)}" data-input="miss-q" data-focus="miss-q" aria-label="Search missions" autocomplete="off">`, FARM.missions.flatMap((m) => [m.node, m.planet]), f.q)}
-      <select data-change="miss-filter" data-key="kind" aria-label="Mission type"><option value="">Any mission type</option>${[...new Set(FARM.missions.map(missionKind))].sort().map((k) => opt(k, k, f.kind)).join('')}</select>
-      <select data-change="miss-filter" data-key="sort" aria-label="Rank by">${opt('both', 'Rank by both', f.sort)}${opt('resources', 'Rank by resources', f.sort)}${opt('wishlist', 'Rank by wishlist relics', f.sort)}</select>
-      <select data-change="miss-filter" data-key="res" aria-label="Resource"><option value="">Everything I am short of</option>${FARM.resources.map((r) => opt(r, r, f.res)).join('')}</select>
-      <select data-change="miss-filter" data-key="planet" aria-label="Planet"><option value="">Any planet</option>${Object.keys(FARM.planets).map((p) => opt(p, p, f.planet)).join('')}</select>
-      ${check('dark', 'Dark Sectors only')}
+      ${searchSuggest(`<input class="grow" type="search" placeholder="Search node, planet or drop" value="${esc(f.q)}" data-input="miss-q" data-focus="miss-q" aria-label="Search missions" autocomplete="off">`, FARM.missions.flatMap((m) => [m.node, m.planet]), f.q)}
+      <label class="field">Type<select data-change="miss-filter" data-key="kind">${opt('', 'All', f.kind)}${[...new Set(FARM.missions.map(missionKind))].sort().map((k) => opt(k, k, f.kind)).join('')}</select></label>
+      <label class="field">Planet<select data-change="miss-filter" data-key="planet">${opt('', 'All', f.planet)}${Object.keys(FARM.planets).map((p) => opt(p, p, f.planet)).join('')}</select></label>
+      <label class="field">Resource<select data-change="miss-filter" data-key="res">${opt('', 'Any', f.res)}${FARM.resources.map((r) => opt(r, r, f.res)).join('')}</select></label>
+      ${chipToggle('miss-filter', 'dark', f.dark, 'Dark Sectors')}
     </div>
     <div class="toolbar">
-      <select data-change="miss-filter" data-key="fiss" aria-label="Fissures">${opt('', 'Missions and fissures', f.fiss)}${opt('only', 'Only fissures', f.fiss)}${opt('normal', 'Only normal fissures', f.fiss)}${opt('hard', 'Only Steel Path fissures', f.fiss)}${opt('storm', 'Only Void Storms', f.fiss)}${opt('none', 'No fissures', f.fiss)}</select>
       <span class="small muted">${fissureStatus()}</span>
       <button class="small" data-action="fissures-refresh" ${fissures.busy ? 'disabled' : ''}>Refresh fissures</button>
+      <span class="muted small tb-count">${rows.length} places</span>
     </div>
     ${
-      rows.length
-        ? `<div class="table-wrap"><table>
-             <thead><tr><th>Mission</th><th class="num">Drop bonus</th><th>Short and drops here</th><th>Avg per reward</th><th>Wishlist relics</th><th>Fissure crack</th><th class="num">Score</th></tr></thead>
-             <tbody>${body.join('')}</tbody>
-           </table></div>${pg.more}`
-        : `<div class="empty">${hasGoal ? 'No mission matches. Everything may already be covered, or try fewer filters.' : 'Add sets to your wishlist, or pick a resource above.'}</div>`
+      !on.length
+        ? '<div class="empty">Switch on at least one goal above.</div>'
+        : rows.length
+          ? `<div class="table-wrap"><table class="slim miss-table">
+               <thead><tr><th>Where</th><th>What you get there</th><th class="num">Score</th></tr></thead>
+               <tbody>${body.join('')}</tbody>
+             </table></div>${pg.more}`
+          : `<div class="empty">No place helps with these goals. Add sets to your wishlist or builds, or switch on Plat.</div>`
     }`;
+};
+ACTIONS['miss-goal'] = (el) => {
+  const f = missionFilter();
+  f.goals = { ...f.goals, [el.dataset.goal]: !f.goals[el.dataset.goal] };
+  render();
 };
 
 INPUTS['miss-q'] = (el) => {
@@ -3462,6 +3423,7 @@ INPUTS['miss-q'] = (el) => {
 };
 CHANGES['miss-filter'] = (el) => {
   missionFilter()[el.dataset.key] = el.type === 'checkbox' ? el.checked : el.value;
+  if (el.dataset.key === 'res' && el.value) missionFilter().goals.res = true;
   render();
 };
 
@@ -3867,6 +3829,37 @@ function farmSpots() {
   return rows;
 }
 
+// What a place gives, as chips coloured by goal (Danilo, 2026-12-06): gold for plat, green for the
+// wishlist, blue for builds, violet for resources. goals limits them to the goals switched on.
+function aimChips(r, goals = { plat: true, wish: true, builds: true, res: true }) {
+  const pct = (e) => fmtPct(e * 100);
+  const out = [];
+  if (goals.plat) {
+    for (const x of r.sells.slice(0, 3)) {
+      const where = `${pct(x.e)}${x.r ? ` (rot. ${x.r})` : ''}`;
+      const rv = / Relic$/.test(x.i) ? relicValue(x.i) : null;
+      // A relic says what it is for: selling it sealed, or opening it for a given part.
+      const what = !rv
+        ? `<b>${esc(x.i)}</b> ${where} → sell ${fmtP(x.price)}`
+        : rv.how === 'sell sealed'
+          ? `<b>${esc(x.i)}</b> ${where} → sell it sealed ${fmtP(rv.plat)}`
+          : `<b>${esc(x.i)}</b> ${where} → open it for <b>${esc(rv.goal.item)}</b> ${fmtP(rv.goal.price)} (${fmtPct(rv.goal.chance)}), ≈${fmtP(rv.plat, 1)} a crack`;
+      out.push(`<span class="aim plat">${what}</span>`);
+    }
+    if (r.crackPlat) out.push(`<span class="aim plat">Crack <b>${esc(r.crackPlat.relic)}</b> +${fmtP(r.crackPlat.gain, 1)}</span>`);
+  }
+  if (goals.wish) {
+    for (const x of r.wishRelics.slice(0, 2)) out.push(`<span class="aim wish"><b>${esc(x.relic)}</b> ${pct(x.e)}${x.part ? ` for ${esc(x.part)}` : ''}</span>`);
+    if (r.crack) out.push(`<span class="aim wish">Crack <b>${esc(r.crack.relic)}</b>, ${fmtPct(r.crack.chance)} for your wishlist</span>`);
+  }
+  if (goals.builds) for (const x of r.forBuilds.slice(0, 3)) out.push(`<span class="aim build"><b>${esc(x.i)}</b> ${pct(x.e)}${x.r ? ` (rot. ${x.r})` : ''}</span>`);
+  if (goals.res) {
+    const res = [...new Set([...r.here, ...r.resRewards.map((x) => x.i)])];
+    if (res.length) out.push(`<span class="aim res">Short: ${res.slice(0, 4).map(esc).join(', ')}</span>`);
+  }
+  return out.join('');
+}
+
 function farmSpotsPanel() {
   const f = (ui.farmplat ??= { q: '', type: '', sort: 'score', fiss: '' });
   if (!fissures.list && !fissures.busy && !fissures.error) loadFissures();
@@ -3885,27 +3878,7 @@ function farmSpotsPanel() {
   const pg = page('farmplat', rows, f);
   const opt = (v, l, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`;
   const pct = (e) => fmtPct(e * 100);
-  const aim = (r) => {
-    const out = [];
-    for (const x of r.sells.slice(0, 3)) {
-      const where = `${pct(x.e)}${x.r ? ` (rot. ${x.r})` : ''}`;
-      const rv = / Relic$/.test(x.i) ? relicValue(x.i) : null;
-      // A relic says what it is for: selling it sealed, or opening it for a given part.
-      const what = !rv
-        ? `<b>${esc(x.i)}</b> ${where} → sell ${fmtP(x.price)}`
-        : rv.how === 'sell sealed'
-          ? `<b>${esc(x.i)}</b> ${where} → sell it sealed ${fmtP(rv.plat)}`
-          : `<b>${esc(x.i)}</b> ${where} → open it for <b>${esc(rv.goal.item)}</b> ${fmtP(rv.goal.price)} (${fmtPct(rv.goal.chance)}), ≈${fmtP(rv.plat, 1)} a crack`;
-      out.push(`<span class="aim plat">${what}</span>`);
-    }
-    if (r.crackPlat) out.push(`<span class="aim plat">Crack <b>${esc(r.crackPlat.relic)}</b> +${fmtP(r.crackPlat.gain, 1)}</span>`);
-    for (const x of r.wishRelics.slice(0, 2)) out.push(`<span class="aim wish">Wishlist: <b>${esc(x.relic)}</b>${x.part ? ` for ${esc(x.part)}` : ''}</span>`);
-    if (r.crack) out.push(`<span class="aim wish">Crack <b>${esc(r.crack.relic)}</b> for your wishlist, ${fmtPct(r.crack.chance)}</span>`);
-    for (const x of r.forBuilds.slice(0, 2)) out.push(`<span class="aim build">Your build: <b>${esc(x.i)}</b> ${pct(x.e)}</span>`);
-    const res = [...new Set([...r.here, ...r.resRewards.map((x) => x.i)])];
-    if (res.length) out.push(`<span class="aim res">Short: ${res.slice(0, 3).map(esc).join(', ')}</span>`);
-    return out.join('');
-  };
+  const aim = (r) => aimChips(r);
   const ptsLine = (r) =>
     [['Plat', r.pts.plat], ['Wishlist', r.pts.wish], ['Builds', r.pts.builds], ['Resources', r.pts.res]]
       .filter(([, v]) => v > 0)
@@ -3925,6 +3898,7 @@ function farmSpotsPanel() {
       <label class="field">Fissures<select data-change="farmplat" data-key="fiss">${opt('', 'With fissures', f.fiss)}${opt('only', 'Only fissures', f.fiss)}${opt('none', 'No fissures', f.fiss)}</select></label>
       <span class="muted small">${rows.length} places${fissures.busy ? ' · reading fissures…' : ''}</span>
     </div>
+    <p class="small muted" style="margin:0 0 8px">Colours: <b class="t-plat">plat</b> to sell, <b class="t-wish">wishlist</b> relics or cracks, <b class="t-builds">mods and arcanes your builds lack</b>, <b class="t-res">resources you are short of</b>.</p>
     ${
       rows.length
         ? `<div class="table-wrap"><table class="farm-table">

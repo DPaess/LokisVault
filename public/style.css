@@ -515,11 +515,19 @@ details.note > summary { cursor: pointer; }
 /* Market: Where to farm */
 .farm-table td { vertical-align: top; }
 .aims { display: flex; flex-wrap: wrap; gap: 4px 6px; }
-.aim { font-size: 12px; padding: 2px 7px; border-radius: 10px; border: 1px solid var(--line, #2a3140); white-space: nowrap; }
-.aim.plat { border-color: rgba(217, 181, 106, 0.5); }
-.aim.wish { border-color: rgba(120, 200, 140, 0.5); }
-.aim.build { border-color: rgba(110, 170, 255, 0.5); }
-.aim.res { border-color: rgba(200, 140, 255, 0.45); }
+.aim { font-size: 12px; padding: 2px 8px 2px 18px; border-radius: 10px; border: 1px solid var(--line, #2a3140); white-space: nowrap; position: relative; }
+.aim::before { content: ''; position: absolute; left: 7px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--gc); }
+/* One colour per goal, the same in the chips, the goal switches and the score bar. */
+.aim.plat, .g-plat { --gc: #e2b95c; } .aim.wish, .g-wish { --gc: #6fd08c; } .aim.build, .g-builds { --gc: #6aa8ff; } .aim.res, .g-res { --gc: #c08cff; }
+.aim { border-color: color-mix(in srgb, var(--gc) 45%, transparent); background: color-mix(in srgb, var(--gc) 10%, transparent); }
+.t-plat { color: #e2b95c; } .t-wish { color: #6fd08c; } .t-builds { color: #6aa8ff; } .t-res { color: #c08cff; }
+.goals-panel { margin-bottom: 14px; } .goals-panel .row { gap: 8px; flex-wrap: wrap; }
+.chip-t.goal { height: 32px; }
+.chip-t.goal.on { border-color: var(--gc); color: var(--gc); background: color-mix(in srgb, var(--gc) 14%, transparent); }
+.split { display: flex; height: 6px; width: 90px; margin: 6px 0 0 auto; border-radius: 3px; overflow: hidden; background: rgba(255,255,255,.07); }
+.split i { display: block; height: 100%; background: var(--gc); }
+.score-n { font-size: 18px; }
+.miss-table td:first-child { width: 30%; } .miss-table td:last-child { width: 110px; }
 @media (max-width: 640px) { .aim { white-space: normal; } }
 .buy-line { margin-top: 2px; }
 .buy-line .verdict { margin-left: 6px; font-size: 11px; }
@@ -816,3 +824,13 @@ table.slim .pad-l { padding-left: 24px; }
 .res-table .res-have { width: 110px; text-align: right; }
 table.slim .sub.miss { color: #ff8a8a; } table.slim .sub.ok { color: #7fd49a; }
 @media (max-width: 640px) { .res-table col.c-have { width: 92px; } .res-table .res-have { width: 84px; } .res-table col.c-farm { width: 92px; } }
+@media (max-width: 640px) {
+  .miss-table thead { display: none; }
+  .miss-table, .miss-table tbody, .miss-table tr, .miss-table td { display: block; width: auto !important; }
+  .miss-table tr { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .miss-table td { padding: 4px 0; border: 0; }
+  .miss-table td.num { display: flex; align-items: center; gap: 8px; text-align: left; }
+  .miss-table td.num .sub { margin: 0; }
+  .miss-table .split { margin: 0 0 0 auto; flex: 1; max-width: 160px; }
+  .miss-table .aim { white-space: normal; }
+}
