@@ -506,6 +506,13 @@ ACTIONS['relic-open'] = (el) => {
   ui.relicOpen = ui.relicOpen === el.dataset.relic ? null : el.dataset.relic;
   render();
 };
+// From the Wishlist's Crack line: open Relics on that relic, searched so its tile is first.
+ACTIONS['relic-go'] = (el, ev) => {
+  ev?.preventDefault?.();
+  ui.relics = { q: el.dataset.relic, filter: 'all', era: '', sort: 'plat' };
+  ui.relicOpen = el.dataset.relic;
+  location.hash = '#relics';
+};
 ACTIONS['relic-step'] = (el) => {
   checkpoint();
   const name = el.dataset.relic;
@@ -957,8 +964,22 @@ function getLines(part) {
   const tag = getTag(c);
   // Each word has its own colour (Danilo, 2026-12-06): Buy green, Crack gold, Farm blue, Relics violet.
   const mark = (k) => (tag?.line === k ? `<span class="best w-${tag.word}">${GET_WORD[tag.word]}</span>` : '');
-  if (c.own.n)
-    out.push(`<div class="get own">${mark('own')}You own <b>${c.own.n}</b> relic${c.own.n > 1 ? 's' : ''} that can drop it: <b>${fmtPct(c.own.chance * 100)}</b> chance from those alone.${c.best === 'own' ? ` That is past ${pc}, so just crack them.` : tag?.word === 'crack' ? ' Crack them first, then get the rest the cheapest way below.' : ' Buying the part is still cheaper than relics.'}</div>`);
+  if (c.own.n) {
+    // Name the relics to open (Danilo, 2026-12-07): each one you own that holds the part, with your
+    // counts per refinement and the chance at your best one, best chance first.
+    const mine = (DATA.parts[part]?.relics ?? [])
+      .map((r) => {
+        const refs = REFS.filter((f) => state.relics[r]?.[f] > 0);
+        const top = refs.at(-1);
+        return refs.length ? { r, refs, q: chanceIn(r, part, top) ?? 0 } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.q - a.q);
+    const chips = mine
+      .map((m) => `<a class="crack-relic" href="#relics" data-action="relic-go" data-relic="${esc(m.r)}" title="Open ${esc(m.r)} in Relics">${esc(m.r)} <span class="muted">${m.refs.map((f) => `${state.relics[m.r][f]} ${REF_LABEL[f]}`).join(', ')} · ${fmtPct(m.q)}</span></a>`)
+      .join('');
+    out.push(`<div class="get own">${mark('own')}You own <b>${c.own.n}</b> relic${c.own.n > 1 ? 's' : ''} that can drop it: <b>${fmtPct(c.own.chance * 100)}</b> chance from those alone.${c.best === 'own' ? ` That is past ${pc}, so just crack them.` : tag?.word === 'crack' ? ' Crack them first, then get the rest the cheapest way below.' : ' Buying the part is still cheaper than relics.'}<div class="crack-list">${chips}</div></div>`);
+  }
   if (c.best === 'own') return out.join('');
   out.push(`<div class="get${c.best === 'part' ? ' is-best' : ''}">${mark('part')}<b>Buy the part:</b> ${c.partPrice != null ? `${link(marketUrl(part), fmtP(c.partPrice))} on warframe.market` : 'not listed on warframe.market'}</div>`);
   if (c.buy) {
