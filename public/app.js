@@ -380,7 +380,7 @@ VIEWS.home = () => {
         ${steps.map((x) => `<li class="${x.done ? 'done' : x === next ? 'next' : ''}">
           <div class="step-head"><span class="step-mark" aria-hidden="true">${x.done ? '✓' : ''}</span>
             <a href="#${x.tab}"><b>${esc(x.title)}</b></a>
-            ${x.done ? `<span class="badge farm">${esc(x.have)}</span>` : x === next ? '<span class="badge gold">next</span>' : ''}</div>
+            ${x.done ? `<span class="badge done">${esc(x.have)}</span>` : x === next ? '<span class="badge gold">next</span>' : ''}</div>
           <p class="small muted">${x.how}</p></li>`).join('')}
       </ol>
     </div>
@@ -559,7 +559,7 @@ VIEWS.relics = () => {
   if (ui.relicOpen && !state.relics[ui.relicOpen]) ui.relicOpen = null;
 
   return `
-    ${head('Relics', 'Every relic you own, by refinement. Parts your wishlist still needs are highlighted in blue. Each card shows, per opening, your chance at a wanted part, the average plat and the average ducats, at Intact and Radiant, and what refining adds per 100 Void Traces.')}
+    ${head('Relics', 'Every relic you own, by refinement. Parts your wishlist still needs are marked with ★ in the wishlist colour. Each card shows, per opening, your chance at a wanted part, the average plat and the average ducats, at Intact and Radiant, and what refining adds per 100 Void Traces.')}
     <form class="toolbar" data-form="relic-add">
       <input class="grow" name="name" data-list="dl-relics" placeholder="Relic, e.g. Neo H4" autocomplete="off" data-focus="relic-add" required>
       <select name="ref">${REFS.map((r) => `<option value="${r}">${REF_LABEL[r]}</option>`).join('')}</select>
@@ -719,7 +719,7 @@ function partSetCard(set, mine, need) {
       <div class="pset-head">
         <h3>${esc(set)}</h3>
         <div class="row small muted">${info ? `${esc(info.category)}${price != null ? ` · Set ${fmtP(price)}` : ''} · ${have} of ${parts.length} parts` : 'Parts with no set'}
-          ${ready ? '<span class="badge gold">Ready to build</span>' : ''}${state.wishlist.includes(set) ? '<span class="badge void">Wishlist</span>' : ''}${info?.vaulted ? '<span class="badge vault">Vaulted</span>' : ''}${info && state.mastered[info.id] ? '<span class="badge farm">Mastered</span>' : ''}</div>
+          ${ready ? '<span class="badge gold">Ready to build</span>' : ''}${state.wishlist.includes(set) ? '<span class="badge wish">Wishlist</span>' : ''}${info?.vaulted ? '<span class="badge vault">Vaulted</span>' : ''}${info && state.mastered[info.id] ? '<span class="badge farm">Mastered</span>' : ''}</div>
         ${info ? `<div class="bar thin"><span style="width:${(have / parts.length) * 100}%"></span></div>` : ''}
       </div>
     </header>
@@ -3478,7 +3478,7 @@ VIEWS.mastery = () => {
         <span class="mt-pic">${pic ? artImg(pic, '') : ''}${isDone ? '<span class="mt-check" aria-hidden="true">✓</span>' : ''}${m.mr ? `<span class="mt-mr" title="Mastery Rank needed">MR ${m.mr}</span>` : ''}</span>
         <span class="mt-name">${esc(m.name)}</span>
       </button>
-      <span class="mt-tags">${m.prime && m.vaulted ? '<span class="badge vault">Vaulted</span>' : ''}${state.wishlist.includes(m.name) ? '<span class="badge void">Wishlist</span>' : ''}${wishable ? `<button type="button" class="small mt-wish" data-action="wish-add" data-set="${esc(m.name)}">+ Wishlist</button>` : ''}</span>
+      <span class="mt-tags">${m.prime && m.vaulted ? '<span class="badge vault">Vaulted</span>' : ''}${state.wishlist.includes(m.name) ? '<span class="badge wish">Wishlist</span>' : ''}${wishable ? `<button type="button" class="small mt-wish" data-action="wish-add" data-set="${esc(m.name)}">+ Wishlist</button>` : ''}</span>
     </div>`;
   });
   return `

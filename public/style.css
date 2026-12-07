@@ -834,3 +834,24 @@ table.slim .sub.miss { color: #ff8a8a; } table.slim .sub.ok { color: #7fd49a; }
   .miss-table .split { margin: 0 0 0 auto; flex: 1; max-width: 160px; }
   .miss-table .aim { white-space: normal; }
 }
+
+/* Colour meanings, one per colour on every tab (Danilo, 2026-12-06):
+   green plat, gold Orokin (ducats, your relics, the site accent), Loki Prime ivory wishlist,
+   blue mods and arcanes, orange farming. Vaulted is grey, red is missing or delete. */
+:root { --c-plat: #7fd49a; --c-orokin: #e2b95c; --c-wish: #e8dcc0; --c-mods: #5ec8ff; --c-farm: #f0904a; }
+.aim.plat, .g-plat { --gc: var(--c-plat); } .aim.wish, .g-wish { --gc: var(--c-wish); }
+.aim.build, .g-builds { --gc: var(--c-mods); } .aim.res, .g-res { --gc: var(--c-farm); }
+.t-plat { color: var(--c-plat); } .t-wish { color: var(--c-wish); } .t-builds { color: var(--c-mods); } .t-res { color: var(--c-farm); }
+.best.w-part, .best-key.w-part, .vtag.sell { background: var(--c-plat); }
+.best.w-crack, .best-key.w-crack, .vtag.ducat { background: var(--c-orokin); }
+.best.w-farm, .best-key.w-farm { background: var(--c-farm); }
+.best.w-relics, .best-key.w-relics { background: var(--c-wish); }
+.vtag.dissolve { background: var(--c-mods); }
+.verdict.sell { color: var(--c-plat); } .verdict.ducat { color: var(--c-orokin); } .verdict.dissolve { color: var(--c-mods); }
+.badge.farm { color: var(--c-farm); border-color: color-mix(in srgb, var(--c-farm) 45%, transparent); }
+.badge.vault { color: var(--muted); border-color: var(--line); }
+.badge.wish { color: var(--c-wish); border-color: color-mix(in srgb, var(--c-wish) 50%, transparent); }
+.reward.want { outline-color: var(--c-wish); background: color-mix(in srgb, var(--c-wish) 12%, transparent); }
+.relic-w, .relic-star { color: var(--c-wish); }
+.badge.done { color: var(--good); border-color: rgba(111, 211, 154, 0.4); }
+.relic-vt { color: var(--muted) !important; border-color: var(--line) !important; }
