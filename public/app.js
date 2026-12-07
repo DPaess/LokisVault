@@ -1700,6 +1700,11 @@ function parseBuildLine(line) {
 // In game images load straight from DE's Public Export in the browser (allowed for this free fan
 // site by DE's Content Policy, Danilo's call on 2026-12-01). They are never stored in the repo. A
 // missing image just leaves the card without art.
+// A prime part shows what it builds (a Loki Prime part shows Loki Prime), Danilo 2026-12-06.
+const partPic = (part) => {
+  const set = DATA.parts[part]?.sets?.[0] ?? (DATA.sets[part.replace(/ Set$/, '')] ? part.replace(/ Set$/, '') : null);
+  return artImg(set ? MODS?.img?.sets?.[set] ?? MODS?.img?.mastery?.[DATA.sets[set]?.id] : null, 'thumb');
+};
 const imgUrl = (path) => (path && MODS?.imageBase ? MODS.imageBase + path : null);
 // An arcane as the game shows it: its icon over the base in its rarity's colour (the bases are DE's,
 // from public/img/arcanes, the fourth committed exception, see CLAUDE.md).
@@ -3653,7 +3658,7 @@ VIEWS.trade = () => {
             <tbody>${pg.items
               .map(
                 (r) => `<tr>
-                  <td>${marketUrl(r.p) ? `<a href="${esc(marketUrl(r.p))}" target="_blank" rel="noopener">${esc(r.p)}</a>` : esc(r.p)}${priceEntry(r.p)?.stale ? ' <span class="badge" title="Last refresh failed, showing an older price">old</span>' : ''}<span class="sub">${r.n} spare</span></td>
+                  <td><div class="row" style="flex-wrap:nowrap">${partPic(r.p)}<span>${marketUrl(r.p) ? `<a href="${esc(marketUrl(r.p))}" target="_blank" rel="noopener">${esc(r.p)}</a>` : esc(r.p)}${priceEntry(r.p)?.stale ? ' <span class="badge" title="Last refresh failed, showing an older price">old</span>' : ''}<span class="sub">${r.n} spare</span></span></div></td>
                   <td class="num"><b>${fmtP(r.price)}</b><span class="sub">${r.buy != null ? `${fmtP(r.buy)} instant sell` : 'no buyers'}</span></td>
                   <td class="num"><b>${fmtD(r.ducats)}</b><span class="sub">${r.v.ratio == null ? '–' : `${fmtNum(r.v.ratio, 1)} per plat`}</span></td>
                   <td class="pad-l"><span class="vtag ${r.v.key}">${r.v.key === 'hold' ? 'NO PRICE' : r.v.label.toUpperCase()}</span> ${r.v.key === 'sell' ? sellLink(r.p) : ''}<button class="small" data-action="part-sold" data-part="${esc(r.p)}" title="Take one out of your inventory">${r.v.key === 'ducat' ? 'Traded' : 'Sold'}</button></td>
