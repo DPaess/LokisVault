@@ -1750,6 +1750,11 @@ let arcNames = null;
 const arcNameOf = (info) => (arcNames ??= new Map(Object.entries(MODS?.arcanes ?? {}).map(([k, v]) => [v, k]))).get(info);
 const arcFig = (info, cls = '') =>
   `<span class="arc-fig b-${ARC_BASE[info?.r] ?? 'common'}${cls ? ` ${cls}` : ''}"${arcNameOf(info) ? ` data-arc="${esc(arcNameOf(info))}"` : ''}>${artImg(info?.i, 'arc-ico')}</span>`;
+// Planet pictures for Missions, from the wiki, committed in public/img/planets (the sixth image
+// exception, Danilo's call on 2026-12-07, see CLAUDE.md). Places with none show no picture.
+const PLANET_PICS = new Set(['Mercury', 'Venus', 'Earth', 'Lua', 'Mars', 'Phobos', 'Deimos', 'Ceres', 'Jupiter', 'Europa', 'Saturn', 'Uranus', 'Neptune', 'Pluto', 'Sedna', 'Eris', 'Kuva Fortress', 'Void', 'Zariman', 'Veil Proxima']);
+const planetPic = (planet) =>
+  PLANET_PICS.has(planet) ? `<img class="planet-pic" src="img/planets/${planet.toLowerCase().replace(/ /g, '-')}.png" alt="" loading="lazy" title="${esc(planet)}">` : '<span class="planet-pic"></span>';
 const artImg = (path, cls = '') =>
   imgUrl(path) ? `<img class="${cls}" src="${esc(imgUrl(path))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
 
@@ -3414,9 +3419,9 @@ VIEWS.missions = () => {
     const bonus = ground ? r.m.bonus + (steel ? 100 : 0) : 0;
     const tip = r.parts.map(([g, v]) => `${GOALS.find((x) => x[0] === g)[1]} ${Math.round(v)}`).join(' + ');
     return `<tr>
-      <td><b>${esc(r.m.node)}</b> <span class="muted small">${esc(r.m.planet)}</span>
+      <td><div class="where-cell">${planetPic(r.m.planet)}<div><b>${esc(r.m.node)}</b> <span class="muted small">${esc(r.m.planet)}</span>
         <span class="sub">${esc(r.fissure?.type || r.m.type)}${bonus ? ` · +${bonus}% resource drops${steel && ground ? ' (Steel Path' + (r.m.bonus ? `, Dark Sector +${r.m.bonus}%` : '') + ')' : ''}` : ''}</span>
-        ${r.m.bonus ? '<span class="badge gold">Dark Sector</span> ' : ''}${r.fissure ? `<span class="badge void">${esc(r.fissure.tier)} fissure${r.fissure.hard ? ', Steel Path' : r.fissure.storm ? ', Void Storm' : ''}</span> <span class="small muted">ends in ${endsIn(r.fissure.expiry - now)}</span>` : ''}</td>
+        ${r.m.bonus ? '<span class="badge gold">Dark Sector</span> ' : ''}${r.fissure ? `<span class="badge void">${esc(r.fissure.tier)} fissure${r.fissure.hard ? ', Steel Path' : r.fissure.storm ? ', Void Storm' : ''}</span> <span class="small muted">ends in ${endsIn(r.fissure.expiry - now)}</span>` : ''}</div></div></td>
       <td><div class="aims">${aimChips(r, f.goals) || '<span class="muted small">Nothing for the goals you picked</span>'}</div></td>
       <td class="num" title="${esc(tip)}"><b class="score-n">${r.score}</b><span class="sub">of 100</span>
         <div class="split" aria-hidden="true">${r.parts.map(([g, v]) => `<i class="g-${g}" style="width:${v}%"></i>`).join('')}</div></td>

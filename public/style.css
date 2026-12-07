@@ -865,3 +865,7 @@ table.slim .sub.miss { color: #ff8a8a; } table.slim .sub.ok { color: #7fd49a; }
 .chip-t.todo.w-farm { --gc: var(--c-farm); } .chip-t.todo.w-relics { --gc: var(--c-wish); }
 .chip-t.todo { border-color: color-mix(in srgb, var(--gc) 40%, var(--line)); }
 .chip-t.todo.on { border-color: var(--gc); color: var(--gc); background: color-mix(in srgb, var(--gc) 14%, transparent); }
+/* Missions: the planet's picture before the node (Danilo, 2026-12-07) */
+.where-cell { display: flex; gap: 12px; align-items: center; }
+.planet-pic { width: 48px; height: 48px; flex: none; object-fit: contain; }
+@media (max-width: 640px) { .planet-pic { width: 36px; height: 36px; } }
